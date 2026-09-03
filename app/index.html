@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>本地TTS语音台</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:#eef1f6; color:#111827; font-family:"Microsoft YaHei","PingFang SC",sans-serif;
+         display:flex; flex-direction:column; align-items:center; padding:0 0 40px; }
+  .topbar { width:100%; max-width:860px; margin:22px auto 18px; background:#ffffff; color:#111827;
+            border:1px solid #e5e7eb; box-shadow:0 1px 3px rgba(17,24,39,.05);
+            border-radius:16px; padding:16px 22px; display:flex; align-items:center; gap:12px; }
+  .topbar .logo { font-size:20px; font-weight:700; }
+  .topbar .badge { margin-left:auto; background:#f3f4f6; color:#6b7280; border:1px solid #e5e7eb;
+                   font-size:12px; padding:5px 12px; border-radius:999px; }
+  .topbar .badge + .badge { margin-left:0; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#22c55e; display:inline-block; }
+  .card { width:100%; max-width:860px; background:#fff; border-radius:18px;
+          box-shadow:0 1px 3px rgba(17,24,39,.06),0 8px 24px rgba(17,24,39,.05);
+          padding:30px 34px; }
+  h2 { font-size:24px; font-weight:800; margin-bottom:6px; }
+  .sub { color:#6b7280; font-size:13px; margin-bottom:18px; }
+  .label { font-size:14px; font-weight:700; margin:22px 0 10px; }
+  .vgrid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .vcard { border:1.5px solid #e5e7eb; border-radius:12px; padding:12px 16px; cursor:pointer;
+           display:flex; align-items:center; gap:10px; transition:all .12s; background:#fff; }
+  .vcard:hover { border-color:#c7d2fe; }
+  .vcard.sel { border:2px solid #3b82f6; background:#eff6ff; }
+  .vcard .radio { width:16px; height:16px; border-radius:50%; border:2px solid #d1d5db; flex-shrink:0; }
+  .vcard.sel .radio { border-color:#3b82f6; background:#3b82f6;
+                      box-shadow:inset 0 0 0 3px #fff; }
+  .vcard .vn { font-weight:700; font-size:15px; }
+  .vcard .vt { font-size:12px; color:#9ca3af; margin-top:2px; }
+  .pills { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .pill { border:1.5px solid #e5e7eb; border-radius:12px; padding:12px 0; text-align:center;
+          font-weight:700; font-size:15px; cursor:pointer; transition:all .12s; background:#fff; }
+  .pill:hover { border-color:#a7f3d0; }
+  .pill.sel { border:2px solid #22c55e; background:#f0fdf4; }
+  .pill small { display:block; font-weight:400; font-size:11px; color:#9ca3af; margin-top:3px; }
+  .note { font-size:12px; color:#9ca3af; margin-top:10px; }
+  textarea { width:100%; border:1.5px solid #e5e7eb; border-radius:12px; padding:12px 14px;
+             font-size:14px; min-height:104px; resize:vertical; font-family:inherit; }
+  textarea:focus { outline:none; border-color:#3b82f6; }
+  .srow { display:flex; align-items:center; gap:14px; }
+  input[type=range] { flex:1; accent-color:#3b82f6; }
+  .speedval { min-width:56px; text-align:right; font-weight:700; color:#3b82f6; }
+  .drop { border:2px dashed #d1d5db; border-radius:14px; padding:34px 20px; text-align:center;
+          cursor:pointer; transition:all .12s; background:#fafafa; }
+  .drop:hover, .drop.over { border-color:#3b82f6; background:#eff6ff; }
+  .drop .big { font-size:15px; margin-top:10px; font-weight:700; }
+  .drop .fmt { font-size:12px; color:#9ca3af; margin-top:6px; }
+  .drop .fname { color:#3b82f6; font-weight:700; }
+  .urow { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:14px; }
+  input[type=text] { width:100%; border:1.5px solid #e5e7eb; border-radius:10px; padding:10px 12px;
+                     font-size:13px; font-family:inherit; }
+  input[type=text]:focus { outline:none; border-color:#3b82f6; }
+  .addbtn { margin-top:12px; background:#22c55e; border:none; color:#fff; font-size:13px;
+            font-weight:700; padding:9px 22px; border-radius:10px; cursor:pointer; }
+  .addbtn:disabled { background:#a7f3d0; cursor:wait; }
+  .bigbtn { display:block; margin:26px auto 0; background:#93b4f8; border:none; color:#fff;
+            font-size:17px; font-weight:700; padding:13px 60px; border-radius:12px;
+            cursor:pointer; transition:background .12s; }
+  .bigbtn:hover { background:#6d94f0; }
+  .bigbtn:disabled { background:#c7d2fe; cursor:wait; }
+  .banner { margin-top:18px; border-radius:12px; padding:12px 18px; font-size:13px; display:none; }
+  .banner.run { display:block; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; }
+  .banner.ok { display:block; background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; }
+  .banner.err { display:block; background:#fef2f2; color:#dc2626; border:1px solid #fecaca; }
+  .prow { display:none; margin-top:16px; align-items:center; gap:14px; }
+  .prow audio { flex:1; height:40px; }
+  .prow a { background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; text-decoration:none;
+            font-size:13px; font-weight:700; padding:9px 16px; border-radius:10px; }
+  .prow .meta { font-size:12px; color:#9ca3af; }
+  select { width:100%; border:1.5px solid #e5e7eb; border-radius:10px; padding:10px 12px;
+           font-size:14px; background:#fff; font-family:inherit; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <span style="font-size:22px">🎙️</span>
+    <span class="logo">本地TTS语音台</span>
+    <span class="badge">ZipVoice 蒸馏 INT8</span>
+    <span class="badge"><span class="dot"></span> 已就绪</span>
+  </div>
+
+  <div class="card">
+    <h2>选择音色</h2>
+    <div class="sub">从下方预置音色中选择，或上传一段 1~30 秒的新声音（自动识别文本并克隆）</div>
+    <div class="vgrid" id="vgrid"></div>
+
+    <div class="label">音质档位</div>
+    <div class="pills" id="pills">
+      <div class="pill" data-v="2">2步<small>最快 · 准实时</small></div>
+      <div class="pill sel" data-v="4">4步<small>均衡 · 推荐</small></div>
+      <div class="pill" data-v="6">6步<small>细腻</small></div>
+      <div class="pill" data-v="8">8步<small>上限质量</small></div>
+    </div>
+    <div class="note">步数越高，音质越细腻、耗时越长；生成在后台进行，可随时最小化本页。</div>
+
+    <div class="label">合成文本</div>
+    <textarea id="text" placeholder="输入要合成的文字…"></textarea>
+
+    <div class="label">倍速</div>
+    <div class="srow">
+      <input type="range" id="speed" min="0.7" max="1.3" step="0.05" value="1.0">
+      <span class="speedval" id="speedval">1.00×</span>
+    </div>
+
+    <button class="bigbtn" id="gen">开始生成</button>
+    <div class="banner" id="status"></div>
+
+    <div class="prow" id="prow">
+      <audio id="player" controls></audio>
+      <a id="dl" download="tts.wav">导出 WAV</a>
+      <span class="meta" id="meta"></span>
+    </div>
+
+    <div class="label" style="margin-top:30px">添加新音色</div>
+    <div class="drop" id="drop">
+      <div style="font-size:30px">🎤</div>
+      <div class="big">点击选择音频，或拖拽到此处</div>
+      <div class="fmt">MP3 / WAV / M4A / FLAC，1~30 秒，越干净越好</div>
+    </div>
+    <input type="file" id="up_file" accept=".wav,.mp3,.m4a,.flac,.ogg,.aac" style="display:none">
+    <div class="urow">
+      <input type="text" id="up_name" placeholder="音色名称，例如：妈妈">
+      <input type="text" id="up_text" placeholder="参考文本（留空 = 自动识别）">
+    </div>
+    <button class="addbtn" id="up_btn">添加音色</button>
+    <div class="banner" id="up_status"></div>
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+/* 音色卡片 */
+let VOICES = [];
+fetch("/api/voices").then(r=>r.json()).then(d=>{
+  VOICES = d.voices;
+  renderVoices();
+});
+function renderVoices(sel) {
+  const g = $("vgrid"); g.innerHTML = "";
+  for (const v of VOICES) {
+    const c = document.createElement("div");
+    c.className = "vcard" + (v.name === sel ? " sel" : "");
+    c.innerHTML = `<div class="radio"></div><div><div class="vn">${v.name}</div>
+                   <div class="vt">${v.tag||""}</div></div>`;
+    c.onclick = () => renderVoices(v.name);
+    g.appendChild(c);
+  }
+  if (!sel && VOICES.length) renderVoices(VOICES[0].name);
+}
+
+/* 步数胶囊 */
+document.querySelectorAll("#pills .pill").forEach(p => {
+  p.onclick = () => { document.querySelectorAll("#pills .pill").forEach(x=>x.classList.remove("sel"));
+                      p.classList.add("sel"); };
+});
+
+/* 倍速 */
+$("speed").oninput = () => $("speedval").textContent = parseFloat($("speed").value).toFixed(2)+"×";
+
+/* 轮询 */
+function poll(jobId, banner, onDone) {
+  const timer = setInterval(async () => {
+    try {
+      const r = await fetch("/api/job?id=" + jobId);
+      const d = await r.json();
+      if (d.status === "done" || d.status === "error") { clearInterval(timer); onDone(d.result, d.elapsed); }
+      else banner.className = "banner run", banner.textContent = `⏳ ${d.stage||"处理中…"}（已 ${d.elapsed}s）`;
+    } catch(e) {}
+  }, 1200);
+}
+
+/* 生成 */
+$("gen").onclick = async () => {
+  const text = $("text").value.trim();
+  if (!text) { show($("status"), "err", "请输入文本"); return; }
+  const voice = document.querySelector(".vcard.sel .vn");
+  if (!voice) { show($("status"), "err", "请先选择音色"); return; }
+  $("gen").disabled = true;
+  $("prow").style.display = "none";
+  show($("status"), "run", "⏳ 提交任务…");
+  try {
+    const r = await fetch("/api/tts", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({text, voice:voice.textContent, speed:parseFloat($("speed").value),
+                            steps:parseInt(document.querySelector("#pills .sel").dataset.v)})});
+    const d = await r.json();
+    if (!d.ok) { show($("status"), "err", "提交失败：" + (d.msg||"")); $("gen").disabled=false; return; }
+    poll(d.job, $("status"), (res, el) => {
+      $("gen").disabled = false;
+      if (res.ok) {
+        show($("status"), "ok", `✅ 生成完成：音频 ${res.dur}s，耗时 ${res.gen}s，RTF ${res.rtf}（${el}s）`);
+        $("player").src = res.url; $("dl").href = res.url;
+        $("meta").textContent = "采样率与时长以文件为准";
+        $("prow").style.display = "flex"; $("player").play();
+      } else show($("status"), "err", "失败：" + res.msg);
+    });
+  } catch(e) { show($("status"), "err", "失败：" + e); $("gen").disabled = false; }
+};
+
+/* 上传 */
+const drop = $("drop");
+drop.onclick = () => $("up_file").click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over");
+                     if (e.dataTransfer.files[0]) { $("up_file").files = e.dataTransfer.files; showFile(); } };
+$("up_file").onchange = showFile;
+function showFile() { const f = $("up_file").files[0];
+  if (f) drop.querySelector(".big").innerHTML = `已选择：<span class="fname">${f.name}</span>`; }
+
+$("up_btn").onclick = async () => {
+  const f = $("up_file").files[0];
+  if (!f) { show($("up_status"), "err", "请先选择音频文件"); return; }
+  $("up_btn").disabled = true;
+  show($("up_status"), "run", "⏳ 上传与注册中…（自动识别文本）");
+  const b64 = await new Promise(res => { const r = new FileReader();
+      r.onload = () => res(r.result.split(",")[1]); r.readAsDataURL(f); });
+  try {
+    const r = await fetch("/api/upload", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({name:$("up_name").value||"", text:$("up_text").value||"", b64})});
+    const d = await r.json();
+    if (!d.ok) { show($("up_status"), "err", "提交失败：" + (d.msg||"")); $("up_btn").disabled=false; return; }
+    poll(d.job, $("up_status"), (res) => {
+      $("up_btn").disabled = false;
+      if (res.ok) {
+        show($("up_status"), "ok", `✅ ${res.msg}` + (res.asr_text ? "｜识别文本：" + res.asr_text : ""));
+        VOICES.push({name:res.voice, tag:"自定义音色"}); renderVoices(res.voice);
+      } else show($("up_status"), "err", "失败：" + res.msg);
+    });
+  } catch(e) { show($("up_status"), "err", "失败：" + e); $("up_btn").disabled = false; }
+};
+
+function show(el, cls, msg) { el.className = "banner " + cls; el.textContent = msg; }
+</script>
+</body>
+</html>

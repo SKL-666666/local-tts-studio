@@ -1,0 +1,21 @@
+# Whitelist mode: track code only, keep models & personal data local
+/*
+
+!/TTS_Studio.bat
+!/download_models.bat
+!/README.md
+!/说明.txt
+!/LICENSE
+!/.gitignore
+!/app
+!/stdref
+
+# runtime artifacts
+app/outputs/
+app/server.log
+app/__pycache__/
+
+# not used by current presets (kept locally only)
+stdref/reference_speaker.wav
+stdref/basic.toml
+stdref/我的声音_参考.wav

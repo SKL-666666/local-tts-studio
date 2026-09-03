@@ -1,0 +1,22 @@
+{
+ "太乙真人": {
+  "wav": "stdref/basic_ref_zh.wav",
+  "text": "对这就是我万人景仰的太乙真人",
+  "tag": "男声 · 神仙腔调 · 6.8s"
+ },
+ "商界精英": {
+  "wav": "zipvoice/sherpa-onnx-zipvoice-distill-int8-zh-en-emilia/test_wavs/leijun-1.wav",
+  "text": "那还是三十六年前, 一九八七年. 我呢考上了武汉大学的计算机系.",
+  "tag": "男声 · 商业访谈 · 6.1s"
+ },
+ "沉稳男声": {
+  "wav": "stdref/cross_lingual_prompt.wav",
+  "text": "在那之后完全收购那家公司因此保持管理层的一致性利益与即将加入家族的资产保持一致这就是我们有时不买下全部的原因",
+  "tag": "男声 · 商务旁白 · 13.7s"
+ },
+ "元气女声": {
+  "wav": "stdref/zero_shot_prompt.wav",
+  "text": "希望你以后能够做的比我还好哟",
+  "tag": "女声 · 清亮元气 · 3.5s"
+ }
+}
