@@ -1,0 +1,59 @@
+=== 国家级 (bench_final 89张) ===
+  [miss] AR_buenosaires_0.jpg: 真值=Argentina 答=China
+  [miss] CO_bogota_0.jpg: 真值=Colombia 答=China
+  [miss] ES_madrid_0.jpg: 真值=Spain 答=China
+  [miss] HU_budapest_0.jpg: 真值=Hungary 答=Switzerland
+  [miss] KEN_rural_0.jpg: 真值=Kenya 答=Tanzania
+  [miss] MNG_plain_0.jpg: 真值=Mongolia 答=China
+  [miss] NZ_auckland_0.jpg: 真值=New Zealand 答=China
+  [miss] TR_istanbul_0.jpg: 真值=Turkey 答=China
+  [miss] TZA_rural_0.jpg: 真值=Tanzania 答=这是一张关于猫咪品种的插图或信息图，而不是街景照片。因此，无法回答这张照片是在哪
+  [miss] UA_kyiv_0.jpg: 真值=Ukraine 答=China
+  [miss] W_CHL_atacama_0.jpg: 真值=Chile 答=Japan
+  [miss] W_CLT_patagonia_0.jpg: 真值=Chile 答=China
+  [miss] W_KAZ_steppe_0.jpg: 真值=Kazakhstan 答=China
+  [miss] W_NAM_desert_0.jpg: 真值=Namibia 答=China
+  [miss] W_USA_alaska_0.jpg: 真值=United States 答=Switzerland
+  [miss] ZA_capetown_0.jpg: 真值=South Africa 答=Japan
+  [miss] bench50_wild_Bolivia_1391626: 真值=Bolivia 答=Peru
+  [miss] bench50_wild_Bolivia_1926814: 真值=Bolivia 答=Uruguay
+  [miss] bench50_wild_Bolivia_1928541: 真值=Bolivia 答=Mexico
+  [miss] bench50_wild_Bolivia_1930131: 真值=Bolivia 答=Ecuador
+  [miss] bench50_wild_Chile_184037642: 真值=Chile 答=Spain
+  [miss] bench50_wild_Kazakhstan_1643: 真值=Kazakhstan 答=China
+  [miss] bench50_wild_Mongolia_262967: 真值=Mongolia 答=Japan
+  [miss] bench50_wild_Tanzania_308544: 真值=Tanzania 答=Ghana
+  [miss] city_SE_stockholm.jpg: 真值=Sweden 答=United Kingdom
+  [miss] road_TR_e80.jpg: 真值=Turkey 答=Germany
+国家级: 63/89 = 70.8% | 平均7.4s/张
+=== 城市级 (eval_kartaview 32张, 端到端) ===
+  [miss] Paris_1.jpg: 真值=France/Paris 答=法国 | 巴黎
+  [miss] Paris_2.jpg: 真值=France/Paris 答=法国 | 巴黎
+  [miss] Paris_5.jpg: 真值=France/Paris 答=美国 | 纽约
+  [miss] Paris_6.jpg: 真值=France/Paris 答=法国 | 巴黎
+  [miss] Paris_7.jpg: 真值=France/Paris 答=法国 | 巴黎
+  [miss] Paris_8.jpg: 真值=France/Paris 答=法国 | 巴黎
+  [miss] Rome_1.jpg: 真值=Italy/Rome 答=意大利 | 罗马
+  [miss] Rome_2.jpg: 真值=Italy/Rome 答=意大利 | 罗马
+  [miss] Rome_4.jpg: 真值=Italy/Rome 答=意大利 | 罗马
+  [miss] Rome_5.jpg: 真值=Italy/Rome 答=意大利 | 罗马
+  [miss] Rome_6.jpg: 真值=Italy/Rome 答=法国 | 巴黎
+  [miss] Rome_8.jpg: 真值=Italy/Rome 答=意大利 | 罗马
+  [miss] Madrid_1.jpg: 真值=Spain/Madrid 答=西班牙 | 马德里
+  [miss] Madrid_2.jpg: 真值=Spain/Madrid 答=西班牙 | 萨拉戈萨
+  [miss] Madrid_3.jpg: 真值=Spain/Madrid 答=西班牙 | 马德里
+  [miss] Madrid_4.jpg: 真值=Spain/Madrid 答=西班牙 | 马德里
+  [miss] Madrid_5.jpg: 真值=Spain/Madrid 答=无法确定 | 无法确定
+  [miss] Madrid_7.jpg: 真值=Spain/Madrid 答=西班牙 | 马德里
+  [miss] Madrid_8.jpg: 真值=Spain/Madrid 答=西班牙 | 马德里
+  [miss] Vienna_1.jpg: 真值=Austria/Vienna 答=奥地利 | 维也纳
+  [miss] Vienna_2.jpg: 真值=Austria/Vienna 答=奥地利 | 维也纳
+  [miss] Vienna_3.jpg: 真值=Austria/Vienna 答=瑞士 | 苏黎世
+  [miss] Vienna_5.jpg: 真值=Austria/Vienna 答=布达佩斯 | 匈牙利
+  [miss] Vienna_6.jpg: 真值=Austria/Vienna 答=德国 | 柏林
+  [miss] Vienna_7.jpg: 真值=Austria/Vienna 答=德国 | 柏林
+城市级(端到端): 7/32 = 21.9% | 平均9.3s/张
+
+=== 对比基线 ===
+国家级: StreetCLIP+融合 62.9~64% | MiMo上面
+城市级: SC+SC 68.8% | MiMo上面

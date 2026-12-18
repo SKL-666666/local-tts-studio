@@ -1,0 +1,54 @@
+C:\Users\yifen\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:68: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+  [miss] AR_buenosaires_0.jpg: pred=China | truth=Argentina
+  [miss] AT_vienna_0.jpg: pred=Spain | truth=Austria
+  [miss] BR_saopaulo_0.jpg: pred=Algeria | truth=Brazil
+  [miss] CO_bogota_0.jpg: pred=China | truth=Colombia
+  [miss] ES_madrid_0.jpg: pred=China | truth=Spain
+  [miss] HU_budapest_0.jpg: pred=Switzerland | truth=Hungary
+  [miss] MA_casablanca_0.jpg: pred=Taiwan | truth=Morocco
+  [miss] NZ_auckland_0.jpg: pred=China | truth=New Zealand
+  [miss] RU_moscow_0.jpg: pred=Italy | truth=Russia
+  [miss] TH_bangkok_0.jpg: pred=Japan | truth=Thailand
+  [miss] TR_istanbul_0.jpg: pred=China | truth=Turkey
+  [miss] UA_kyiv_0.jpg: pred=China | truth=Ukraine
+  [miss] W_CHL_atacama_0.jpg: pred=China | truth=Chile
+  [miss] W_CLT_patagonia_0.jpg: pred=Venezuela | truth=Chile
+  [miss] W_GEO_mountain_0.jpg: pred=United States | truth=Georgia
+  [miss] W_JOR_wadi_0.jpg: pred=Canada | truth=Jordan
+  [miss] W_KAZ_steppe_0.jpg: pred=China | truth=Kazakhstan
+  [miss] W_MDG_forest_0.jpg: pred=Papua New Guinea | truth=Madagascar
+  [miss] W_NAM_desert_0.jpg: pred=China | truth=Namibia
+  [miss] W_PNG_jungle_0.jpg: pred=Brazil | truth=Papua New Guinea
+  [miss] W_USA_alaska_0.jpg: pred=Switzerland | truth=United States
+  [miss] ZA_capetown_0.jpg: pred=Taiwan | truth=South Africa
+  [miss] AT_countryside_0.jpg: pred=China | truth=Austria
+  [miss] BOL_rural_0.jpg: pred=United Kingdom | truth=Bolivia
+  [miss] CZ_village_0.jpg: pred=Greece | truth=Czechia
+  [miss] ES_rural_0.jpg: pred=Portugal | truth=Spain
+  [miss] KAZ_steppe_0.jpg: pred=Bosnia and Herzegovina | truth=Kazakhstan
+  [miss] KEN_rural_0.jpg: pred=Tanzania | truth=Kenya
+  [miss] TZA_rural_0.jpg: pred=United States | truth=Tanzania
+  [miss] UA_village_0.jpg: pred=Hungary | truth=Ukraine
+  [miss] bench50_wild_Bolivia_1928541641.jpg: pred=Ecuador | truth=Bolivia
+  [miss] bench50_wild_Tanzania_308544149.jpg: pred=Ghana | truth=Tanzania
+  [miss] bench50_wild_Mongolia_2629464688.jpg: pred=Kazakhstan | truth=Mongolia
+  [miss] bench50_wild_Bolivia_1926816921.jpg: pred=Paraguay | truth=Bolivia
+  [miss] bench50_wild_Kazakhstan_1643022681.jpg: pred=Chile | truth=Kazakhstan
+  [miss] bench50_wild_Bolivia_1926814441.jpg: pred=Cambodia | truth=Bolivia
+  [miss] bench50_wild_Chile_43046238.jpg: pred=Ethiopia | truth=Chile
+  [miss] bench50_wild_Bolivia_1930131545.jpg: pred=Ecuador | truth=Bolivia
+  [miss] bench50_wild_Mongolia_2629673915.jpg: pred=Russia | truth=Mongolia
+  [miss] city_VN_hanoi.jpg: pred=India | truth=Vietnam
+  [miss] road_ES_a2.jpg: pred=Argentina | truth=Spain
+  [miss] road_TR_e80.jpg: pred=Iran | truth=Turkey
+  [miss] road_AR_ruta40.jpg: pred=Chile | truth=Argentina
+  [miss] city_CA_toronto.jpg: pred=United States | truth=Canada
+  [miss] road_KE_road.jpg: pred=Hungary | truth=Kenya
+  [miss] road_PL_a2.jpg: pred=Moldova | truth=Poland
+
+===== CLIP-L14(224) (openai/clip-vit-large-patch14) 国家级 Top-1, CPU =====
+  bench_final   : 43/89 = 48.3%
+  总计          : 43/89 = 48.3%
+  单张耗时: 平均 7292ms | 中位 6060ms | 文本编码+加载 87.7s

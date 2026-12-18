@@ -1,0 +1,427 @@
+[
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Paris_1.jpg",
+  "country": "France",
+  "city": "Paris"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Paris_2.jpg",
+  "country": "France",
+  "city": "Paris"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Paris_3.jpg",
+  "country": "France",
+  "city": "Paris"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Paris_4.jpg",
+  "country": "France",
+  "city": "Paris"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Paris_5.jpg",
+  "country": "France",
+  "city": "Paris"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Paris_6.jpg",
+  "country": "France",
+  "city": "Paris"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Paris_7.jpg",
+  "country": "France",
+  "city": "Paris"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Paris_8.jpg",
+  "country": "France",
+  "city": "Paris"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Rome_1.jpg",
+  "country": "Italy",
+  "city": "Rome"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Rome_2.jpg",
+  "country": "Italy",
+  "city": "Rome"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Rome_3.jpg",
+  "country": "Italy",
+  "city": "Rome"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Rome_4.jpg",
+  "country": "Italy",
+  "city": "Rome"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Rome_5.jpg",
+  "country": "Italy",
+  "city": "Rome"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Rome_6.jpg",
+  "country": "Italy",
+  "city": "Rome"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Rome_7.jpg",
+  "country": "Italy",
+  "city": "Rome"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Rome_8.jpg",
+  "country": "Italy",
+  "city": "Rome"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Madrid_2.jpg",
+  "country": "Spain",
+  "city": "Madrid"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Madrid_3.jpg",
+  "country": "Spain",
+  "city": "Madrid"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Madrid_4.jpg",
+  "country": "Spain",
+  "city": "Madrid"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Madrid_5.jpg",
+  "country": "Spain",
+  "city": "Madrid"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Madrid_6.jpg",
+  "country": "Spain",
+  "city": "Madrid"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Madrid_7.jpg",
+  "country": "Spain",
+  "city": "Madrid"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Madrid_8.jpg",
+  "country": "Spain",
+  "city": "Madrid"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Vienna_1.jpg",
+  "country": "Austria",
+  "city": "Vienna"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Vienna_2.jpg",
+  "country": "Austria",
+  "city": "Vienna"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Vienna_3.jpg",
+  "country": "Austria",
+  "city": "Vienna"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Vienna_4.jpg",
+  "country": "Austria",
+  "city": "Vienna"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Vienna_5.jpg",
+  "country": "Austria",
+  "city": "Vienna"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Vienna_6.jpg",
+  "country": "Austria",
+  "city": "Vienna"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Vienna_7.jpg",
+  "country": "Austria",
+  "city": "Vienna"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/eval_kartaview\\Vienna_8.jpg",
+  "country": "Austria",
+  "city": "Vienna"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\budapest_1.jpg",
+  "country": "Hungary",
+  "city": "Budapest"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\budapest_2.jpg",
+  "country": "Hungary",
+  "city": "Budapest"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\budapest_3.jpg",
+  "country": "Hungary",
+  "city": "Budapest"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\budapest_4.jpg",
+  "country": "Hungary",
+  "city": "Budapest"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\budapest_5.jpg",
+  "country": "Hungary",
+  "city": "Budapest"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\kyiv_1.jpg",
+  "country": "Ukraine",
+  "city": "Kyiv"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\kyiv_2.jpg",
+  "country": "Ukraine",
+  "city": "Kyiv"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\kyiv_3.jpg",
+  "country": "Ukraine",
+  "city": "Kyiv"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\kyiv_4.jpg",
+  "country": "Ukraine",
+  "city": "Kyiv"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\kyiv_5.jpg",
+  "country": "Ukraine",
+  "city": "Kyiv"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\warsaw_1.jpg",
+  "country": "Poland",
+  "city": "Warsaw"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\warsaw_2.jpg",
+  "country": "Poland",
+  "city": "Warsaw"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\warsaw_3.jpg",
+  "country": "Poland",
+  "city": "Warsaw"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\warsaw_4.jpg",
+  "country": "Poland",
+  "city": "Warsaw"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\warsaw_5.jpg",
+  "country": "Poland",
+  "city": "Warsaw"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\prague_1.jpg",
+  "country": "Czech Republic",
+  "city": "Prague"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\prague_2.jpg",
+  "country": "Czech Republic",
+  "city": "Prague"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\prague_3.jpg",
+  "country": "Czech Republic",
+  "city": "Prague"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\prague_4.jpg",
+  "country": "Czech Republic",
+  "city": "Prague"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\street-geolocator-streetclip/backend/data/prior_gallery\\prague_5.jpg",
+  "country": "Czech Republic",
+  "city": "Prague"
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1391626329.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1744324729.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1744324809.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1926814441.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1926816921.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1926820985.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1927599129.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1928541641.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1929092873.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1929096089.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1929106025.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1929599977.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1929890361.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1929892473.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1929894153.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1929895481.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1929897353.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1929899337.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1930128825.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1930129977.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1930131545.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1930131561.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\1930133881.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Bolivia\\2485008233.jpg",
+  "country": "Bolivia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Chile\\1840376425.jpg",
+  "country": "Chile",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Chile\\43005182.jpg",
+  "country": "Chile",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Chile\\43046238.jpg",
+  "country": "Chile",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Kazakhstan\\1643022681.jpg",
+  "country": "Kazakhstan",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Kazakhstan\\1645718969.jpg",
+  "country": "Kazakhstan",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Kazakhstan\\2630363527.jpg",
+  "country": "Kazakhstan",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Mongolia\\2629464688.jpg",
+  "country": "Mongolia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Mongolia\\2629527323.jpg",
+  "country": "Mongolia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Mongolia\\2629673915.jpg",
+  "country": "Mongolia",
+  "city": ""
+ },
+ {
+  "path": "C:\\Users\\yifen\\Desktop\\project\\应用项目\\geo-projects\\geo-bench-data/kv_wild\\Tanzania\\308544149.jpg",
+  "country": "Tanzania",
+  "city": ""
+ }
+]

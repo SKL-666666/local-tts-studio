@@ -1,0 +1,80 @@
+{
+  "city_PT_lisbon.jpg": {
+    "country": "Portugal",
+    "cat": "city",
+    "lat": 38.7223,
+    "lon": -9.1393
+  },
+  "city_SE_stockholm.jpg": {
+    "country": "Sweden",
+    "cat": "city",
+    "lat": 59.3293,
+    "lon": 18.0686
+  },
+  "city_VN_hanoi.jpg": {
+    "country": "Vietnam",
+    "cat": "city",
+    "lat": 21.0278,
+    "lon": 105.8342
+  },
+  "road_ES_a2.jpg": {
+    "country": "Spain",
+    "cat": "road",
+    "lat": 40.4168,
+    "lon": -3.7038
+  },
+  "road_TR_e80.jpg": {
+    "country": "Turkey",
+    "cat": "road",
+    "lat": 39.9334,
+    "lon": 32.8597
+  },
+  "road_AR_ruta40.jpg": {
+    "country": "Argentina",
+    "cat": "road",
+    "lat": -34.6037,
+    "lon": -58.3816
+  },
+  "city_IE_dublin.jpg": {
+    "country": "Ireland",
+    "cat": "city",
+    "lat": 53.3498,
+    "lon": -6.2603
+  },
+  "city_JP_osaka.jpg": {
+    "country": "Japan",
+    "cat": "city",
+    "lat": 34.6937,
+    "lon": 135.5023
+  },
+  "city_CA_toronto.jpg": {
+    "country": "Canada",
+    "cat": "city",
+    "lat": 43.6532,
+    "lon": -79.3832
+  },
+  "road_KE_road.jpg": {
+    "country": "Kenya",
+    "cat": "road",
+    "lat": -0.0236,
+    "lon": 37.9062
+  },
+  "road_ES_a2b.jpg": {
+    "country": "Spain",
+    "cat": "road",
+    "lat": 40.4168,
+    "lon": -3.7038
+  },
+  "road_PL_a2.jpg": {
+    "country": "Poland",
+    "cat": "road",
+    "lat": 52.23,
+    "lon": 21.01
+  },
+  "road_DE_bavaria_road.jpg": {
+    "country": "Germany",
+    "cat": "road",
+    "lat": 48.14,
+    "lon": 11.58
+  }
+}

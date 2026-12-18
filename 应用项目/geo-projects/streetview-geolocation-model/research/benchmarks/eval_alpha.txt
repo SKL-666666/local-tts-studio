@@ -1,0 +1,24 @@
+C:\Users\yifen\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:68: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+[load] DINOv2 0.2s
+[build] 189 张参考图 0s
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+
+样本 89
+纯 StreetCLIP:     50/89 = 56.2%  (t_sc 3.48s/张)
+DINOv2检索单独:    27/89 = 30.3%  (t_dino 1.51s/张)
+
+=== 融合 (sc + α×检索) ===
+  α=0.05: 52/89 = 58.4%
+  α=0.08: 54/89 = 60.7%
+  α=0.1: 55/89 = 61.8%
+  α=0.12: 55/89 = 61.8%
+  α=0.15: 56/89 = 62.9%
+  α=0.17: 55/89 = 61.8%
+  α=0.2: 53/89 = 59.6%
+  α=0.25: 52/89 = 58.4%
+  α=0.3: 50/89 = 56.2%
+  α=0.4: 46/89 = 51.7%
+
+最佳: α=0.15 → 56/89 = 62.9% (基线 56.2%)

@@ -1,0 +1,85 @@
+C:\Users\yifen\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:61: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+  [miss] AR_buenosaires_0.jpg: pred=Sweden | truth=Argentina
+  [miss] AT_vienna_0.jpg: pred=Sri Lanka | truth=Austria
+  [miss] AU_sydney_0.jpg: pred=Venezuela | truth=Australia
+  [miss] BR_saopaulo_0.jpg: pred=Switzerland | truth=Brazil
+  [miss] CO_bogota_0.jpg: pred=Nepal | truth=Colombia
+  [miss] CZ_prague_0.jpg: pred=Switzerland | truth=Czechia
+  [miss] EG_cairo_0.jpg: pred=Venezuela | truth=Egypt
+  [miss] ES_madrid_0.jpg: pred=United States | truth=Spain
+  [miss] FR_paris_0.jpg: pred=Venezuela | truth=France
+  [miss] HU_budapest_0.jpg: pred=Belgium | truth=Hungary
+  [miss] IN_delhi_0.jpg: pred=Vietnam | truth=India
+  [miss] IT_rome_0.jpg: pred=Vietnam | truth=Italy
+  [miss] JP_tokyo_0.jpg: pred=Venezuela | truth=Japan
+  [miss] MA_casablanca_0.jpg: pred=Switzerland | truth=Morocco
+  [miss] MX_mexicocity_0.jpg: pred=Venezuela | truth=Mexico
+  [miss] NZ_auckland_0.jpg: pred=Sweden | truth=New Zealand
+  [miss] RU_moscow_0.jpg: pred=Sweden | truth=Russia
+  [miss] TH_bangkok_0.jpg: pred=Bosnia and Herzegovina | truth=Thailand
+  [miss] TR_istanbul_0.jpg: pred=Sweden | truth=Turkey
+  [miss] UA_kyiv_0.jpg: pred=Kyrgyzstan | truth=Ukraine
+  [miss] UK_london_0.jpg: pred=Vietnam | truth=United Kingdom
+  [miss] W_BOL_road_0.jpg: pred=Sri Lanka | truth=Bolivia
+  [miss] W_CAN_rockies_0.jpg: pred=Vietnam | truth=Canada
+  [miss] W_CHL_atacama_0.jpg: pred=Sweden | truth=Chile
+  [miss] W_CLT_patagonia_0.jpg: pred=Sweden | truth=Chile
+  [miss] W_ETH_highland_0.jpg: pred=Vietnam | truth=Ethiopia
+  [miss] W_FIN_lapland_0.jpg: pred=Bosnia and Herzegovina | truth=Finland
+  [miss] W_GEO_mountain_0.jpg: pred=Vietnam | truth=Georgia
+  [miss] W_IDN_bali_0.jpg: pred=Venezuela | truth=Indonesia
+  [miss] W_IND_himalaya_0.jpg: pred=Lithuania | truth=India
+  [miss] W_IRN_desert_0.jpg: pred=Tajikistan | truth=Iran
+  [miss] W_ISL_lava_0.jpg: pred=Venezuela | truth=Iceland
+  [miss] W_JOR_wadi_0.jpg: pred=Bangladesh | truth=Jordan
+  [miss] W_KAZ_steppe_0.jpg: pred=United States | truth=Kazakhstan
+  [miss] W_KEN_safari_0.jpg: pred=Vietnam | truth=Kenya
+  [miss] W_KGZ_mountain_0.jpg: pred=Vietnam | truth=Kyrgyzstan
+  [miss] W_MAR_sahara_0.jpg: pred=Sweden | truth=Morocco
+  [miss] W_MDG_forest_0.jpg: pred=Uruguay | truth=Madagascar
+  [miss] W_MNG_steppe_0.jpg: pred=Vietnam | truth=Mongolia
+  [miss] W_NAM_desert_0.jpg: pred=Costa Rica | truth=Namibia
+  [miss] W_NOR_fjord_0.jpg: pred=Vietnam | truth=Norway
+  [miss] W_PER_andes_0.jpg: pred=Lithuania | truth=Peru
+  [miss] W_PNG_jungle_0.jpg: pred=Sweden | truth=Papua New Guinea
+  [miss] W_USA_alaska_0.jpg: pred=Sweden | truth=United States
+  [miss] ZA_capetown_0.jpg: pred=Sweden | truth=South Africa
+  [miss] AT_countryside_0.jpg: pred=China | truth=Austria
+  [miss] BOL_rural_0.jpg: pred=Bosnia and Herzegovina | truth=Bolivia
+  [miss] CZ_village_0.jpg: pred=Switzerland | truth=Czechia
+  [miss] DE_suburb_0.jpg: pred=Venezuela | truth=Germany
+  [miss] ES_rural_0.jpg: pred=Venezuela | truth=Spain
+  [miss] ETH_rural_0.jpg: pred=Vietnam | truth=Ethiopia
+  [miss] FR_suburb_0.jpg: pred=Venezuela | truth=France
+  [miss] HU_rural_0.jpg: pred=Tajikistan | truth=Hungary
+  [miss] IDN_rural_0.jpg: pred=Bosnia and Herzegovina | truth=Indonesia
+  [miss] ISL_rural_0.jpg: pred=Venezuela | truth=Iceland
+  [miss] IT_village_0.jpg: pred=Lithuania | truth=Italy
+  [miss] KAZ_steppe_0.jpg: pred=Switzerland | truth=Kazakhstan
+  [miss] KEN_rural_0.jpg: pred=Sweden | truth=Kenya
+  [miss] MNG_plain_0.jpg: pred=Tunisia | truth=Mongolia
+  [miss] NOR_rural_0.jpg: pred=Vietnam | truth=Norway
+  [miss] PER_rural_0.jpg: pred=Lithuania | truth=Peru
+  [miss] PL_rural_0.jpg: pred=Switzerland | truth=Poland
+  [miss] TZA_rural_0.jpg: pred=Lithuania | truth=Tanzania
+  [miss] UA_village_0.jpg: pred=Papua New Guinea | truth=Ukraine
+  [miss] bench50_wild_Bolivia_1928541641.jpg: pred=Belgium | truth=Bolivia
+  [miss] bench50_wild_Bolivia_1391626329.jpg: pred=Sweden | truth=Bolivia
+  [miss] bench50_wild_Chile_1840376425.jpg: pred=Sweden | truth=Chile
+  [miss] bench50_wild_Tanzania_308544149.jpg: pred=Sweden | truth=Tanzania
+  [miss] bench50_wild_Mongolia_2629464688.jpg: pred=United Arab Emirates | truth=Mongolia
+  [miss] bench50_wild_Bolivia_1926816921.jpg: pred=Sri Lanka | truth=Bolivia
+  [miss] bench50_wild_Kazakhstan_1643022681.jpg: pred=Bosnia and Herzegovina | truth=Kazakhstan
+  [miss] bench50_wild_Bolivia_1926814441.jpg: pred=Sri Lanka | truth=Bolivia
+  [miss] bench50_wild_Mongolia_2629527323.jpg: pred=Tajikistan | truth=Mongolia
+  [miss] bench50_wild_Chile_43046238.jpg: pred=Sweden | truth=Chile
+  [miss] bench50_wild_Bolivia_1930131545.jpg: pred=Lithuania | truth=Bolivia
+  [miss] bench50_wild_Mongolia_2629673915.jpg: pred=Switzerland | truth=Mongolia
+
+===== SigLIP-large (google/siglip-large-patch16-256) 国家级 Top-1, CPU =====
+  bench50_hd    : 0/45 = 0.0%
+  bench_hard    : 0/31 = 0.0%
+  总计          : 0/76 = 0.0%
+  单张耗时: 平均 1697ms | 中位 1682ms | 文本编码+加载 32.2s

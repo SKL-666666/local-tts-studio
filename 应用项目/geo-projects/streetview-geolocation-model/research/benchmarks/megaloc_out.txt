@@ -1,0 +1,71 @@
+[load] MegaLoc ONNX 6.1s
+[extract] 76 descs in 196.5s
+  [miss] AR_buenosaires_0.jpg: India | Argentina
+  [miss] AT_vienna_0.jpg: United Kingdom | Austria
+  [miss] AU_sydney_0.jpg: Canada | Australia
+  [miss] BR_saopaulo_0.jpg: Ukraine | Brazil
+  [miss] CO_bogota_0.jpg: Japan | Colombia
+  [miss] CZ_prague_0.jpg: Poland | Czechia
+  [miss] EG_cairo_0.jpg: France | Egypt
+  [miss] ES_madrid_0.jpg: Thailand | Spain
+  [miss] HU_budapest_0.jpg: Ethiopia | Hungary
+  [miss] IN_delhi_0.jpg: Chile | India
+  [miss] IT_rome_0.jpg: Hungary | Italy
+  [miss] JP_tokyo_0.jpg: France | Japan
+  [miss] MA_casablanca_0.jpg: Bolivia | Morocco
+  [miss] MX_mexicocity_0.jpg: Egypt | Mexico
+  [miss] NZ_auckland_0.jpg: South Africa | New Zealand
+  [miss] RU_moscow_0.jpg: Chile | Russia
+  [miss] TH_bangkok_0.jpg: Argentina | Thailand
+  [miss] TR_istanbul_0.jpg: New Zealand | Turkey
+  [miss] UA_kyiv_0.jpg: Bolivia | Ukraine
+  [miss] UK_london_0.jpg: Austria | United Kingdom
+  [miss] W_BOL_road_0.jpg: India | Bolivia
+  [miss] W_CAN_rockies_0.jpg: Australia | Canada
+  [miss] W_CHL_atacama_0.jpg: Morocco | Chile
+  [miss] W_CLT_patagonia_0.jpg: Austria | Chile
+  [miss] W_FIN_lapland_0.jpg: Iceland | Finland
+  [miss] W_GEO_mountain_0.jpg: Chile | Georgia
+  [miss] W_IDN_bali_0.jpg: Norway | Indonesia
+  [miss] W_IND_himalaya_0.jpg: Bolivia | India
+  [miss] W_IRN_desert_0.jpg: Iceland | Iran
+  [miss] W_JOR_wadi_0.jpg: South Africa | Jordan
+  [miss] W_KAZ_steppe_0.jpg: New Zealand | Kazakhstan
+  [miss] W_KEN_safari_0.jpg: Thailand | Kenya
+  [miss] W_KGZ_mountain_0.jpg: Hungary | Kyrgyzstan
+  [miss] W_MAR_sahara_0.jpg: Iceland | Morocco
+  [miss] W_MDG_forest_0.jpg: Argentina | Madagascar
+  [miss] W_NAM_desert_0.jpg: Chile | Namibia
+  [miss] W_NOR_fjord_0.jpg: Iceland | Norway
+  [miss] W_PNG_jungle_0.jpg: Tanzania | Papua New Guinea
+  [miss] W_USA_alaska_0.jpg: Ukraine | United States
+  [miss] ZA_capetown_0.jpg: Thailand | South Africa
+  [miss] AT_countryside_0.jpg: Chile | Austria
+  [miss] BOL_rural_0.jpg: Austria | Bolivia
+  [miss] CZ_village_0.jpg: Chile | Czechia
+  [miss] DE_suburb_0.jpg: Hungary | Germany
+  [miss] ES_rural_0.jpg: United Kingdom | Spain
+  [miss] HU_rural_0.jpg: Germany | Hungary
+  [miss] IDN_rural_0.jpg: Peru | Indonesia
+  [miss] IT_village_0.jpg: Hungary | Italy
+  [miss] KAZ_steppe_0.jpg: Chile | Kazakhstan
+  [miss] KEN_rural_0.jpg: Mongolia | Kenya
+  [miss] MNG_plain_0.jpg: Kenya | Mongolia
+  [miss] NOR_rural_0.jpg: Peru | Norway
+  [miss] PL_rural_0.jpg: Czechia | Poland
+  [miss] TZA_rural_0.jpg: Ukraine | Tanzania
+  [miss] UA_village_0.jpg: Tanzania | Ukraine
+  [miss] bench50_wild_Bolivia_1391626329.jpg: Chile | Bolivia
+  [miss] bench50_wild_Tanzania_308544149.jpg: Argentina | Tanzania
+  [miss] bench50_wild_Mongolia_2629464688.jpg: Chile | Mongolia
+  [miss] bench50_wild_Kazakhstan_1643022681.jpg: Turkey | Kazakhstan
+  [miss] bench50_wild_Mongolia_2629527323.jpg: Indonesia | Mongolia
+  [miss] bench50_wild_Chile_43046238.jpg: Canada | Chile
+  [miss] bench50_wild_Bolivia_1930131545.jpg: Turkey | Bolivia
+  [miss] bench50_wild_Mongolia_2629673915.jpg: New Zealand | Mongolia
+
+===== MegaLoc (leave-one-out检索, 国家级Top-1, CPU) =====
+  bench50_hd    : 5/45 = 11.1%
+  bench_hard    : 8/31 = 25.8%
+  总计          : 13/76 = 17.1%
+  单张推理: 平均 2375ms | 加载 6.1s | 提特征197s

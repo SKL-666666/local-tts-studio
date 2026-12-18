@@ -1,0 +1,86 @@
+C:\Users\yifen\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:68: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+Using a slow image processor as `use_fast` is unset and a slow processor was saved with this model. `use_fast=True` will be the default behavior in v4.52, even if the model was saved with a slow processor. This will result in minor differences in outputs. You'll still be able to use a slow processor with `use_fast=False`.
+[load] StreetCLIP img-encoder 33.9s
+[extract] 89 in 473s
+  [miss] AR_buenosaires_0.jpg: India | Argentina
+  [miss] AT_vienna_0.jpg: France | Austria
+  [miss] AU_sydney_0.jpg: France | Australia
+  [miss] BR_saopaulo_0.jpg: Hungary | Brazil
+  [miss] CO_bogota_0.jpg: Japan | Colombia
+  [miss] CZ_prague_0.jpg: France | Czechia
+  [miss] EG_cairo_0.jpg: Peru | Egypt
+  [miss] ES_madrid_0.jpg: Morocco | Spain
+  [miss] HU_budapest_0.jpg: Peru | Hungary
+  [miss] IN_delhi_0.jpg: France | India
+  [miss] IT_rome_0.jpg: France | Italy
+  [miss] JP_tokyo_0.jpg: France | Japan
+  [miss] MA_casablanca_0.jpg: Turkey | Morocco
+  [miss] MX_mexicocity_0.jpg: Peru | Mexico
+  [miss] NZ_auckland_0.jpg: Kazakhstan | New Zealand
+  [miss] RU_moscow_0.jpg: South Africa | Russia
+  [miss] TH_bangkok_0.jpg: Georgia | Thailand
+  [miss] TR_istanbul_0.jpg: Austria | Turkey
+  [miss] UA_kyiv_0.jpg: Argentina | Ukraine
+  [miss] UK_london_0.jpg: France | United Kingdom
+  [miss] W_BOL_road_0.jpg: Peru | Bolivia
+  [miss] W_CAN_rockies_0.jpg: France | Canada
+  [miss] W_CHL_atacama_0.jpg: South Africa | Chile
+  [miss] W_CLT_patagonia_0.jpg: Kazakhstan | Chile
+  [miss] W_ETH_highland_0.jpg: Peru | Ethiopia
+  [miss] W_FIN_lapland_0.jpg: France | Finland
+  [miss] W_GEO_mountain_0.jpg: South Africa | Georgia
+  [miss] W_IDN_bali_0.jpg: Peru | Indonesia
+  [miss] W_IND_himalaya_0.jpg: Argentina | India
+  [miss] W_IRN_desert_0.jpg: Iceland | Iran
+  [miss] W_ISL_lava_0.jpg: Norway | Iceland
+  [miss] W_JOR_wadi_0.jpg: Kazakhstan | Jordan
+  [miss] W_KAZ_steppe_0.jpg: Namibia | Kazakhstan
+  [miss] W_KGZ_mountain_0.jpg: Peru | Kyrgyzstan
+  [miss] W_MAR_sahara_0.jpg: France | Morocco
+  [miss] W_MDG_forest_0.jpg: Ethiopia | Madagascar
+  [miss] W_MNG_steppe_0.jpg: Iceland | Mongolia
+  [miss] W_NAM_desert_0.jpg: Kazakhstan | Namibia
+  [miss] W_NOR_fjord_0.jpg: Peru | Norway
+  [miss] W_PNG_jungle_0.jpg: Ukraine | Papua New Guinea
+  [miss] W_USA_alaska_0.jpg: Peru | United States
+  [miss] ZA_capetown_0.jpg: Chile | South Africa
+  [miss] AT_countryside_0.jpg: Turkey | Austria
+  [miss] BOL_rural_0.jpg: Ukraine | Bolivia
+  [miss] CZ_village_0.jpg: Brazil | Czechia
+  [miss] DE_suburb_0.jpg: France | Germany
+  [miss] ES_rural_0.jpg: Czechia | Spain
+  [miss] ETH_rural_0.jpg: Peru | Ethiopia
+  [miss] HU_rural_0.jpg: France | Hungary
+  [miss] IDN_rural_0.jpg: Peru | Indonesia
+  [miss] ISL_rural_0.jpg: Norway | Iceland
+  [miss] IT_village_0.jpg: Poland | Italy
+  [miss] KAZ_steppe_0.jpg: Turkey | Kazakhstan
+  [miss] KEN_rural_0.jpg: Peru | Kenya
+  [miss] MNG_plain_0.jpg: Ethiopia | Mongolia
+  [miss] NOR_rural_0.jpg: Peru | Norway
+  [miss] PL_rural_0.jpg: Czechia | Poland
+  [miss] TZA_rural_0.jpg: Papua New Guinea | Tanzania
+  [miss] UA_village_0.jpg: Papua New Guinea | Ukraine
+  [miss] bench50_wild_Chile_1840376425.jpg: Mongolia | Chile
+  [miss] bench50_wild_Tanzania_308544149.jpg: Bolivia | Tanzania
+  [miss] bench50_wild_Kazakhstan_1643022681.jpg: Mongolia | Kazakhstan
+  [miss] bench50_wild_Chile_43046238.jpg: Bolivia | Chile
+  [miss] city_PT_lisbon.jpg: Bolivia | Portugal
+  [miss] city_SE_stockholm.jpg: Turkey | Sweden
+  [miss] city_VN_hanoi.jpg: Mongolia | Vietnam
+  [miss] road_TR_e80.jpg: Chile | Turkey
+  [miss] road_AR_ruta40.jpg: Mongolia | Argentina
+  [miss] city_IE_dublin.jpg: Sweden | Ireland
+  [miss] city_JP_osaka.jpg: Turkey | Japan
+  [miss] city_CA_toronto.jpg: Ireland | Canada
+  [miss] road_KE_road.jpg: Turkey | Kenya
+  [miss] road_PL_a2.jpg: Argentina | Poland
+  [miss] road_DE_bavaria_road.jpg: Sweden | Germany
+
+===== CLIP(StreetCLIP图像特征) leave-one-out检索 =====
+  city  : 1/28 = 3.6%
+  road  : 7/36 = 19.4%
+  wild  : 7/25 = 28.0%
+  总计: 15/89 = 16.9%
+  单张: 平均4707ms

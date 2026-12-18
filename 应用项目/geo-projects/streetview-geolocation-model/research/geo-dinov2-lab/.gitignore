@@ -1,0 +1,16 @@
+# 数据与模型不进 git（用 data/manifest.json 描述来源）
+data/seed/images/
+data/test/
+data/cache/
+*.npy
+*.npz
+*.pt
+*.pth
+*.safetensors
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+# 模型权重不进 git
+weights/

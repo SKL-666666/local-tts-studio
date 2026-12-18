@@ -1,0 +1,17 @@
+{
+  "country": {
+    "old_ok": 50,
+    "new_ok": 50,
+    "n": 89,
+    "recheck_used": 56,
+    "recheck_rescued": 0,
+    "recheck_killed": 0
+  },
+  "city": {
+    "old_city_ok": 14,
+    "new_city_ok": 22,
+    "old_country_ok": 23,
+    "new_country_ok": 23,
+    "n": 32
+  }
+}

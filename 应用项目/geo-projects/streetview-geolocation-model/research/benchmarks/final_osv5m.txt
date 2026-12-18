@@ -1,0 +1,65 @@
+C:\Users\yifen\AppData\Local\Programs\Python\Python313\Lib\site-packages\torch\cuda\__init__.py:68: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+[load] OSV5M 15.3s
+  [miss] AR_buenosaires_0.jpg: pred=Taiwan(25.1,121.5) | Argentina
+  [miss] AT_vienna_0.jpg: pred=Czechia(50.1,14.4) | Austria
+  [miss] BR_saopaulo_0.jpg: pred=Bulgaria(42.1,25.0) | Brazil
+  [miss] CO_bogota_0.jpg: pred=India(13.0,80.4) | Colombia
+  [miss] ES_madrid_0.jpg: pred=Taiwan(25.0,121.6) | Spain
+  [miss] HU_budapest_0.jpg: pred=Malaysia(3.1,101.6) | Hungary
+  [miss] IN_delhi_0.jpg: pred=Pakistan(31.6,74.5) | India
+  [miss] MA_casablanca_0.jpg: pred=Thailand(17.0,101.1) | Morocco
+  [miss] NZ_auckland_0.jpg: pred=Japan(34.5,135.8) | New Zealand
+  [miss] RU_moscow_0.jpg: pred=France(49.3,2.6) | Russia
+  [miss] TH_bangkok_0.jpg: pred=Singapore(1.3,103.8) | Thailand
+  [miss] TR_istanbul_0.jpg: pred=Taiwan(24.7,121.7) | Turkey
+  [miss] UA_kyiv_0.jpg: pred=China(39.9,116.4) | Ukraine
+  [miss] W_CHL_atacama_0.jpg: pred=Turkey(38.6,35.2) | Chile
+  [miss] W_CLT_patagonia_0.jpg: pred=Mexico(32.5,-117.0) | Chile
+  [miss] W_ETH_highland_0.jpg: pred=Mali(12.6,-8.0) | Ethiopia
+  [miss] W_FIN_lapland_0.jpg: pred=Norway(60.1,10.9) | Finland
+  [miss] W_GEO_mountain_0.jpg: pred=United States(45.1,-92.6) | Georgia
+  [miss] W_JOR_wadi_0.jpg: pred=United States(39.8,-105.0) | Jordan
+  [miss] W_KAZ_steppe_0.jpg: pred=Taiwan(24.2,120.7) | Kazakhstan
+  [miss] W_KEN_safari_0.jpg: pred=Uganda(0.3,32.6) | Kenya
+  [miss] W_MDG_forest_0.jpg: pred=Cyprus(35.0,33.8) | Madagascar
+  [miss] W_MNG_steppe_0.jpg: pred=Russia(44.6,38.2) | Mongolia
+  [miss] W_NAM_desert_0.jpg: pred=China(31.2,121.6) | Namibia
+  [miss] W_PNG_jungle_0.jpg: pred=United States(44.3,-85.3) | Papua New Guinea
+  [miss] W_USA_alaska_0.jpg: pred=Poland(52.3,15.4) | United States
+  [miss] ZA_capetown_0.jpg: pred=Taiwan(25.0,121.3) | South Africa
+  [miss] AT_countryside_0.jpg: pred=China(40.0,116.3) | Austria
+  [miss] BOL_rural_0.jpg: pred=Nepal(27.7,85.3) | Bolivia
+  [miss] CZ_village_0.jpg: pred=Russia(56.3,43.9) | Czechia
+  [miss] ETH_rural_0.jpg: pred=Mali(12.6,-8.0) | Ethiopia
+  [miss] HU_rural_0.jpg: pred=Spain(40.4,-3.7) | Hungary
+  [miss] KAZ_steppe_0.jpg: pred=Japan(36.2,139.7) | Kazakhstan
+  [miss] KEN_rural_0.jpg: pred=United States(35.5,-112.0) | Kenya
+  [miss] MNG_plain_0.jpg: pred=Peru(-13.4,-76.1) | Mongolia
+  [miss] TZA_rural_0.jpg: pred=Russia(55.9,37.3) | Tanzania
+  [miss] UA_village_0.jpg: pred=Russia(57.0,53.2) | Ukraine
+  [miss] bench50_wild_Bolivia_1928541641.jpg: pred=Peru(-12.1,-77.0) | Bolivia
+  [miss] bench50_wild_Bolivia_1391626329.jpg: pred=Colombia(6.3,-75.6) | Bolivia
+  [miss] bench50_wild_Chile_1840376425.jpg: pred=Turkey(41.0,28.9) | Chile
+  [miss] bench50_wild_Tanzania_308544149.jpg: pred=Ethiopia(9.0,38.7) | Tanzania
+  [miss] bench50_wild_Mongolia_2629464688.jpg: pred=Russia(45.9,133.7) | Mongolia
+  [miss] bench50_wild_Bolivia_1926816921.jpg: pred=Ethiopia(9.0,38.8) | Bolivia
+  [miss] bench50_wild_Bolivia_1926814441.jpg: pred=Brazil(-13.0,-38.5) | Bolivia
+  [miss] bench50_wild_Mongolia_2629527323.jpg: pred=India(17.4,78.5) | Mongolia
+  [miss] bench50_wild_Chile_43046238.jpg: pred=Finland(60.5,25.0) | Chile
+  [miss] bench50_wild_Bolivia_1930131545.jpg: pred=Mexico(16.7,-92.8) | Bolivia
+  [miss] bench50_wild_Mongolia_2629673915.jpg: pred=Russia(55.8,37.5) | Mongolia
+  [miss] city_SE_stockholm.jpg: pred=Mongolia(47.9,106.9) | Sweden
+  [miss] city_VN_hanoi.jpg: pred=India(17.4,78.5) | Vietnam
+  [miss] road_ES_a2.jpg: pred=United States(34.1,-118.3) | Spain
+  [miss] road_TR_e80.jpg: pred=Kazakhstan(43.2,76.9) | Turkey
+  [miss] road_AR_ruta40.jpg: pred=Spain(43.3,-2.0) | Argentina
+  [miss] city_CA_toronto.jpg: pred=Mexico(20.7,-103.4) | Canada
+  [miss] road_KE_road.jpg: pred=Czechia(50.1,14.4) | Kenya
+  [miss] road_PL_a2.jpg: pred=Russia(55.8,37.6) | Poland
+  [miss] road_DE_bavaria_road.jpg: pred=Russia(59.9,30.3) | Germany
+
+===== OSV5M baseline (回归GPS→国家, CPU) =====
+  bench_final   : 32/89 = 36.0%
+  总计          : 32/89 = 36.0%
+  单张耗时: 平均 1518ms | 中位 1513ms | 加载 15.3s

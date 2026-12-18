@@ -1,0 +1,86 @@
+# ============================================================
+# Model 支线的根级忽略规则（随原 project 仓库提交）
+# 原则：源码、测试、说明、配置样例入库；本地运行资产不入库。
+# 子目录自己的 .gitignore 仍继续生效。
+# ============================================================
+
+# Python / Node / 编辑器缓存与虚拟环境
+**/__pycache__/
+*.py[cod]
+**/.venv/
+**/venv/
+**/.pytest_cache/
+**/node_modules/
+**/.cache/
+**/.vscode/
+**/.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# 本地配置、用户密钥、数据库与日志（绝不提交）
+**/.env
+**/.env.local
+**/.env.*.local
+!**/.env.example
+**/llm_key.json
+**/llm_configs.json
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+
+# App 支线：运行数据、打包产物、权重与前端依赖（约 6.5 GB）
+app/street-geolocator-streetclip/backend/data/
+app/street-geolocator-streetclip/backend/dist/
+app/street-geolocator-streetclip/backend/build/
+app/street-geolocator-streetclip/backend/models/
+app/street-geolocator-streetclip/backend/models_mixvpr/
+app/street-geolocator-streetclip/frontend/dist/
+app/street-geolocator-streetclip/frontend/node_modules/
+
+# 研究与评测：大体积数据、权重、评分图片和第三方代码副本（约 5.7 GB）
+research/**/weights/
+research/**/data/
+research/benchmarks/bench_final/
+research/benchmarks/thumbs_backup/
+research/benchmarks/osv5m_code/
+research/benchmarks/*.npy
+research/benchmarks/*.npz
+research/benchmarks/*.pt
+research/benchmarks/*.pth
+research/geo-dinov2-lab/weights/
+research/geo-dinov2-lab/data/
+research/geo-dinov2-lab/*.npy
+research/geo-dinov2-lab/*.npz
+research/geo-dinov2-lab/*.pt
+research/geo-dinov2-lab/*.pth
+
+# 历史归档与已打包发行物（约 2.6 GB；由 Releases 或离线存储保管）
+archive/
+releases/
+
+# 其他不应进入 Git 的大文件/二进制格式
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+*.tgz
+*.whl
+*.exe
+*.dll
+*.so
+*.dylib
+*.bin
+*.onnx
+*.safetensors
+*.ckpt
+*.gguf
+*.pt
+*.pth
+*.npy
+*.npz
+*.db
+*.sqlite
+*.sqlite3

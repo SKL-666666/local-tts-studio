@@ -1,0 +1,13 @@
+# 核心依赖（CPU 即可运行，无需 GPU）
+torch>=2.0
+transformers>=4.40
+numpy>=1.26
+pillow>=10.0
+
+# 测试
+pytest>=8.0
+
+# 注意：
+# - DINOv2 权重需本地准备（facebook/dinov2-large，1.2GB）
+# - OSV-5M 经 hf-mirror.com 直连下载（不走代理）
+# - sqlite3 为 Python 标准库，无需安装
