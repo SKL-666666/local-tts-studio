@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+/**
+ * 离线自检：不依赖 DSH 进程，直接验收数据、模糊检索、读取、目录、工具注册、证据账本和配额闸门。
+ * 用法：node scripts/selftest.mjs
+ * 每次运行使用独立的临时状态目录，不读写真实用户的 ~/.dsh-tuxun-state。
+ */
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { browseCatalog, openKnowledge, readArticle, searchKnowledge } from '../src/knowledge.js'
+import * as plugin from '../src/index.js'
+import { stateDir } from '../src/storage.js'
+
+const root = path.resolve(import.meta.dirname, '..')
+const tempState = await mkdtemp(path.join(os.tmpdir(), 'tuxun-selftest-'))
+process.env.DSH_TUXUN_STATE_DIR = tempState
+
+try {
+  const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
+  assert.equal(pkg.name, 'dsh-tuxun-knowledge')
+  assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml')
+  assert.equal(plugin.name, 'dsh-tuxun-knowledge')
+  assert.deepEqual(plugin.inject, ['tools'])
+  const expectedTools = ['tuxun_kb_search', 'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_ledger', 'tuxun_quota']
+  assert.deepEqual(plugin.tools.map(t => t.name), expectedTools)
+
+  // ---- 知识库：完整目录与非空正文分开统计，不可读文档不会伪装成空正文 ----
+  const kb = await openKnowledge()
+  assert.equal(kb.docs.length, 262)
+  const readable = kb.docs.filter(d => d.available)
+  assert.equal(readable.length, 253)
+  assert.ok(readable.every(d => d.content.trim().length > 0), '可读文档不应有空正文')
+  const unavailable = kb.docs.filter(d => !d.available)
+  assert.equal(unavailable.length, 9)
+  assert.ok(unavailable.every(d => d.unavailableReason), '不可读文档必须带原因')
+  assert.ok(kb.docs.some(d => d.slug === 'japan' && d.content.length > 10000), '缺少日本长文')
+
+  const found = await searchKnowledge('马来西亚 车牌', { limit: 3 })
+  assert.equal(found.hits[0]?.slug, 'malaysia')
+  assert.match(found.hits[0].snippet, /车牌/)
+
+  // “棱状电线杆”在原文中不是原词，靠别名表扩展后应能命中电线杆资料。
+  const fuzzy = await searchKnowledge('棱状电线杆', { limit: 5 })
+  assert.ok(fuzzy.total > 0, '模糊电线杆描述应有检索结果')
+  assert.ok(fuzzy.expanded?.length >= 1, '应报告扩展词')
+  assert.ok(fuzzy.hits.some(h => /电线杆|电杆/.test(h.title)), '前五篇应包含电线杆主题')
+
+  const japan = await readArticle('japan', { limit: 500 })
+  assert.equal(japan.status, 'ok')
+  assert.equal(japan.offset, 0)
+  assert.equal(japan.end, 500)
+  assert.equal(japan.hasMore, true)
+  const japanNext = await readArticle('japan', { offset: 500, limit: 200 })
+  assert.equal(japanNext.status, 'ok')
+  assert.equal(japanNext.offset, 500)
+  assert.equal(japanNext.end, 700)
+  assert.notEqual(japanNext.content, japan.content)
+
+  const byUrl = await readArticle('https://www.yuque.com/chaofun/tuxun/malaysia', { limit: 300 })
+  assert.equal(byUrl.status, 'ok')
+  assert.equal(byUrl.doc.title, '马来西亚')
+  const ambiguous = await readArticle('中国')
+  assert.equal(ambiguous.status, 'ambiguous')
+  assert.ok(ambiguous.candidates.length > 0)
+  assert.equal((await readArticle('不存在的文章-xyz')).status, 'not-found')
+  const unreadable = await readArticle('canada_nw')
+  assert.equal(unreadable.status, 'unavailable')
+  assert.match(unreadable.doc.unavailableReason, /404|未发布|隐藏/)
+
+  const top = await browseCatalog({})
+  assert.equal(top.scope, 'top')
+  assert.ok(top.rows.length >= 4)
+  const china = await browseCatalog({ query: '中国', limit: 10 })
+  assert.ok(china.rows.some(r => r.title.includes('中国')))
+
+  // ---- 工具注册 + 账本 + 配额：全部经注册后的工具入口调用 ----
+  const registered = new Map()
+  const ctx = {
+    tools: { register(tool) { registered.set(tool.name, tool); return () => {} } },
+    effect(fn) { return fn() },
+  }
+  plugin.apply(ctx)
+  assert.deepEqual([...registered.keys()], expectedTools)
+  const searchText = await registered.get('tuxun_kb_search').execute({ query: '日本 电线杆', limit: 2 })
+  assert.match(searchText, /日本/)
+  assert.equal(typeof searchText, 'string')
+  assert.equal(registered.get('tuxun_kb_read').output.schema.type, 'string')
+
+  const ledger = registered.get('tuxun_ledger')
+  const quota = registered.get('tuxun_quota')
+  for (const tool of [ledger, quota]) {
+    assert.equal(tool.parameters.type, 'object')
+    assert.deepEqual(tool.parameters.required, ['action'])
+    for (const [key, prop] of Object.entries(tool.parameters.properties)) {
+      assert.ok(prop.type, `${tool.name}.${key} 缺少 type`)
+    }
+  }
+
+  assert.match(await ledger.execute({ action: 'status' }), /还没有打开/)
+  const opened = await ledger.execute({ action: 'open', title: '自检：路边电线杆' })
+  assert.match(opened, /图寻证据账本｜自检：路边电线杆/)
+  assert.match(opened, /今日图片任务已登记/)
+  await ledger.execute({ action: 'add_hypothesis', label: '马来半岛', level: '中观' })
+  await ledger.execute({ action: 'add_hypothesis', label: '日本', level: '宏观' })
+  const added = await ledger.execute({
+    action: 'add_evidence',
+    claim: '深沟槽混凝土电线杆更常见于马来半岛',
+    observation: '电线杆截面有深竖槽，杆身灰色',
+    scale: '国家',
+    scope: '仅南亚/东南亚部分国家',
+    context: '白天，街景较清晰',
+    reliability: '中',
+    supports: ['马来半岛'],
+    rejects: '日本',
+    source: '自检人工样例，不是知识库原文',
+  })
+  assert.match(added, /已登记证据 e1/)
+  assert.match(added, /支持 1 \/ 反对 0/)
+  const conflict = await ledger.execute({
+    action: 'add_evidence', claim: '不应成功的自相矛盾证据', supports: ['马来半岛'], rejects: ['h1'],
+  })
+  assert.match(conflict, /无法执行：同一证据不能同时支持与反对同一候选/)
+  const auto = await ledger.execute({
+    action: 'add_evidence', claim: '右舵左行', supports: ['泰国', '马来西亚'], reliability: '高',
+  })
+  assert.match(auto, /自动登记了未分层候选/)
+  assert.match(auto, /h3/)
+  await ledger.execute({ action: 'update_evidence', id: 'e1', reliability: '高', context: '裁切图，右半可见' })
+  await ledger.execute({ action: 'update_hypothesis', label: '泰国', status: 'rejected', note: '自检演示' })
+  await ledger.execute({ action: 'add_next_check', text: '查知识库：马来西亚 电线杆' })
+  const statusText = await ledger.execute({ action: 'status' })
+  assert.match(statusText, /裁切图，右半可见/)
+  assert.match(statusText, /支持：马来半岛；反对：日本/)
+  assert.match(statusText, /待确认（1）/)
+  assert.match(statusText, /泰国/)
+  const exported = JSON.parse(await ledger.execute({ action: 'export' }))
+  assert.equal(exported.evidence.length, 2)
+  assert.equal(exported.hypotheses.length, 4)
+  const closed = await ledger.execute({ action: 'close', summary: '自检结束：仅验证结构，不代表真实定位。' })
+  assert.match(closed, /案件已封存/)
+  assert.equal(await ledger.execute({ action: 'export' }), '当前没有进行中的案件。')
+  assert.match(await ledger.execute({ action: 'bogus' }), /未知 action/)
+
+  // 配额：open 已自动登记第 1 张图（img-...-1）；每日 500 次/服务，每图 50 次。
+  // 1) 恰用满本图默认额度 50 → 允许；2) 第 51 次 → 需用户批准，且不扣额度；
+  // 3) approve 后第 51 次 → 允许；4) 新图一次要 450 → 超当日 500，拒绝。
+  const qStatus0 = await quota.execute({ action: 'status' })
+  assert.match(qStatus0, /今日图片任务：1\/10/)
+  assert.match(qStatus0, /satellite（卫星\/航拍影像，次查询）：今日 0\/500；本图 0\/50/)
+  assert.match(await quota.execute({ action: 'acquire', service: 'streetview', units: 50, purpose: '自检用满单图额度' }), /配额允许/)
+  const denied = await quota.execute({ action: 'acquire', service: 'streetview', units: 1, purpose: '自检超额' })
+  assert.match(denied, /配额闸门暂停/)
+  assert.match(denied, /本图已用 50\/50/)
+  assert.match(denied, /尚未扣额度/)
+  assert.match(await quota.execute({ action: 'approve', service: 'streetview', units: 1, note: '   ' }), /无法执行：approve 必须填写 note/)
+  assert.match(await quota.execute({ action: 'approve', service: 'streetview', units: 1, note: '用户说：同意多用一次' }), /已登记用户批准/)
+  const approvedCall = await quota.execute({ action: 'acquire', service: 'streetview', units: 1, purpose: '自检经批准的超额' })
+  assert.match(approvedCall, /配额允许/)
+  assert.match(approvedCall, /本图 51\/50\+已批 1/)
+  assert.match(await quota.execute({ action: 'acquire', service: 'mystery', units: 1 }), /未知服务/)
+  assert.match(await quota.execute({ action: 'start_image', title: '第二张' }), /今日图片任务已登记/)
+  const dailyDenied = await quota.execute({ action: 'acquire', service: 'streetview', units: 450 })
+  assert.match(dailyDenied, /今日总额度不足/)
+  assert.match(dailyDenied, /今日已用 51\/500/)
+  for (let i = 3; i <= 10; i++) assert.match(await quota.execute({ action: 'start_image', title: `占位图 ${i}` }), /已登记/)
+  const overImages = await quota.execute({ action: 'start_image', title: '第十一张' })
+  assert.match(overImages, /配额拒绝：今日图片任务已达上限 10\/10/)
+  assert.match(await quota.execute({ action: 'bogus' }), /无法执行：未知 action/)
+
+  // 状态文件确实落盘（临时目录），并能从磁盘读回；真实用户目录不受影响。
+  assert.equal(stateDir(), tempState)
+  const quotaDisk = JSON.parse(await readFile(path.join(tempState, 'quota.json'), 'utf8'))
+  assert.equal(quotaDisk.usage.streetview, 51)
+  assert.equal(quotaDisk.images.length, 10)
+  assert.equal(quotaDisk.imageUsage[quotaDisk.images[0].id].streetview, 51)
+  const ledgerDisk = JSON.parse(await readFile(path.join(tempState, 'ledger.json'), 'utf8'))
+  assert.equal(ledgerDisk.cases.length, 1)
+  assert.equal(ledgerDisk.cases[0].status, 'closed')
+  assert.equal(ledgerDisk.cases[0].summary, '自检结束：仅验证结构，不代表真实定位。')
+
+  console.log(JSON.stringify({
+    ok: true,
+    docs: kb.docs.length,
+    readable: readable.length,
+    unavailable: unavailable.length,
+    fuzzyTop: fuzzy.hits[0].title,
+    tools: [...registered.keys()],
+    quotaChecks: { perImageBase: 50, approvedExtra: 1, dailyUsed: 51, dailyLimit: 500, imageLimit: 10 },
+    ledgerChecks: { hypotheses: exported.hypotheses.length, evidence: exported.evidence.length },
+  }))
+} finally {
+  await rm(tempState, { recursive: true, force: true })
+}

@@ -1,0 +1,29 @@
+{
+  "name": "dsh-tuxun-knowledge",
+  "version": "0.2.0",
+  "description": "图寻模式：本地《图寻文档》知识库、证据账本与配额闸门，以及街景定位 Agent 预设",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "src",
+    "data",
+    "scripts/sync-yuque.mjs",
+    "scripts/selftest.mjs",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.1-rc.5"
+  },
+  "license": "MIT"
+}

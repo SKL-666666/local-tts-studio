@@ -1,0 +1,3 @@
+# 同步缓存与临时工作文件
+.work/
+node_modules/

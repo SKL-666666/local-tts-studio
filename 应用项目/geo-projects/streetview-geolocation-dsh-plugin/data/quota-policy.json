@@ -1,0 +1,15 @@
+{
+  "timezone": "Asia/Shanghai",
+  "dailyImageLimit": 10,
+  "perImageFraction": 0.1,
+  "note": "每日图片任务上限 10；每张图对每个外部服务的调用上限 = floor(该服务每日免费额度 × 10%)。下面的 dailyLimit 是本地默认预算（500），接入具体免费 Key 后应改为该服务的真实每日免费额度。配额账本只统计经 tuxun_quota acquire 预留/批准的调用。",
+  "services": {
+    "satellite": { "label": "卫星/航拍影像", "dailyLimit": 500, "unit": "次查询" },
+    "streetview": { "label": "街景/全景取图", "dailyLimit": 500, "unit": "次查询" },
+    "road": { "label": "路网/矢量瓦片", "dailyLimit": 500, "unit": "次查询" },
+    "terrain": { "label": "高程/地形瓦片", "dailyLimit": 500, "unit": "次查询" },
+    "reverse_image": { "label": "以图搜图", "dailyLimit": 500, "unit": "次查询" },
+    "web_search": { "label": "联网搜索/抓取（受限场景）", "dailyLimit": 500, "unit": "次查询" },
+    "other": { "label": "其他外部地理数据", "dailyLimit": 500, "unit": "次查询" }
+  }
+}

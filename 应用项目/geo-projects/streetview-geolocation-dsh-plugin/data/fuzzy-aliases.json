@@ -1,0 +1,22 @@
+[
+  {
+    "name": "波纹/棱状杆体",
+    "triggers": ["棱状", "棱形", "棱柱", "凹槽", "沟槽", "条纹", "螺纹", "波纹", "横纹", "竖纹", "ribbed", "fluted", "grooved"],
+    "expand": ["凹槽", "条纹", "棱柱", "螺纹", "沟槽", "波纹", "棱", "ribbed", "fluted", "grooved"]
+  },
+  {
+    "name": "电线杆",
+    "triggers": ["电线杆", "电杆", "电线柱", "电线木杆", "线杆"],
+    "expand": ["电线杆", "电杆", "电线柱", "电线木杆"]
+  },
+  {
+    "name": "路桩/防撞柱",
+    "triggers": ["路桩", "防撞柱", "警示柱", "导向柱", "轮廓标", "bollard"],
+    "expand": ["路桩", "防撞柱", "警示柱", "导向柱", "轮廓标", "bollard"]
+  },
+  {
+    "name": "车牌/牌照",
+    "triggers": ["车牌", "牌照", "号牌", "license plate", "number plate"],
+    "expand": ["车牌", "牌照", "号牌", "license plate", "number plate"]
+  }
+]

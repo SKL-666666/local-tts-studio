@@ -1,0 +1,38 @@
+{
+  "iyvd8997a1iu3fau": {
+    "status": "forbidden",
+    "reason": "语雀公开接口返回 HTTP 403；匿名不可读，可能需要登录或更高权限"
+  },
+  "china": {
+    "status": "forbidden",
+    "reason": "语雀公开接口返回 HTTP 403；匿名不可读，可能需要登录或更高权限"
+  },
+  "gwepd0g3wpqfbd4c": {
+    "status": "not-public",
+    "reason": "语雀公开接口返回 HTTP 404，公开页面返回 401；可能尚未发布或仅登录可见"
+  },
+  "vfl8c0tkzezapemb": {
+    "status": "not-public",
+    "reason": "语雀公开接口返回 HTTP 404，公开页面返回 401；可能尚未发布或仅登录可见"
+  },
+  "guide_to_regionguess_greece": {
+    "status": "not-public",
+    "reason": "语雀公开接口返回 HTTP 404，公开页面返回 401；可能尚未发布或仅登录可见"
+  },
+  "canada_nw": {
+    "status": "not-public",
+    "reason": "语雀公开接口返回 HTTP 404，公开页面返回 401；可能尚未发布或仅登录可见"
+  },
+  "khr4r2oul2l4cd43": {
+    "status": "unpublished",
+    "reason": "施工中的未发布草稿：公开页面中 doc.type=Doc、status=0、word_count=0，正文为空"
+  },
+  "acc_distribution": {
+    "status": "sheet",
+    "reason": "语雀表格（lakesheet）：单元格数据不属于匿名可读的 article 正文，公开接口没有返回正文"
+  },
+  "distribution_ainw": {
+    "status": "sheet",
+    "reason": "语雀表格（lakesheet）：单元格数据不属于匿名可读的 article 正文，公开接口没有返回正文"
+  }
+}

@@ -1,0 +1,2206 @@
+{
+  "title": "图寻文档",
+  "source": "https://www.yuque.com/chaofun/tuxun",
+  "bookId": "35361605",
+  "namespace": "chaofun/tuxun",
+  "counts": {
+    "docs": 262,
+    "sections": 43,
+    "links": 6,
+    "hidden": 4
+  },
+  "roots": [
+    {
+      "kind": "doc",
+      "title": "⚠新手入门必读",
+      "slug": "guide",
+      "docId": 127982431,
+      "children": []
+    },
+    {
+      "kind": "section",
+      "title": "中国教程",
+      "children": [
+        {
+          "kind": "section",
+          "title": "综合指南",
+          "children": [
+            {
+              "kind": "doc",
+              "title": "图寻中国入门笔记",
+              "slug": "china_beginners_guide",
+              "docId": 180675311,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "图寻：中国匹配入门",
+              "slug": "china_match_beginner",
+              "docId": 195131126,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "中国固定电话区号",
+              "slug": "chinese_area_code",
+              "docId": 127982810,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "中国出租车大全｜轻井泽惠",
+              "slug": "cn_taxi_all",
+              "docId": 226805324,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "全国主要城市出租车｜何以为龢",
+              "slug": "cn_taxi_major_city",
+              "docId": 158487668,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "精选篇目",
+          "children": [
+            {
+              "kind": "doc",
+              "title": "天津市 | 陳點燈",
+              "slug": "tianjin",
+              "docId": 242090190,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "山西省 | 荒诞的藩篱",
+              "slug": "shanxi",
+              "docId": 225083380,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "内蒙古自治区 | 海月",
+              "slug": "neimenggu",
+              "docId": 158614986,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "吉林省 | 炸胡集训队，728",
+              "slug": "jilin",
+              "docId": 176918857,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "湖北省 | 汉桥",
+              "slug": "hubei",
+              "docId": 275451785,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "广西壮族自治区 | 海月",
+              "slug": "guangxi",
+              "docId": 184626017,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "云南省 | 骆绎",
+              "slug": "yunnan",
+              "docId": 256240547,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "新疆维吾尔自治区 | 海月",
+              "slug": "xinjiang",
+              "docId": 165316547,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "寻友教程",
+          "children": [
+            {
+              "kind": "link",
+              "title": "腾讯街景覆盖指南｜孤月临渊 薛添",
+              "href": "https://docs.qq.com/aio/DR1BQY0tUQWpudHdh",
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "图寻河北教程1.0｜石英刚玉",
+              "slug": "hebei",
+              "docId": 145693775,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "上海市 v1.14 | 斯瓦西里 & 斧头帮",
+              "slug": "shanghai",
+              "docId": 156336991,
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "上海崇明岛 v5.14 | 他定绿雷",
+                  "slug": "chongming",
+                  "docId": 146561821,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "doc",
+              "title": "福建省｜威海八景",
+              "slug": "fujian",
+              "docId": 223275623,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "湖南道路黄色边线分布｜KoiShi514",
+              "slug": "hunan_sidelines",
+              "docId": 145696038,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "重庆市 | 人生河海",
+              "slug": "chongqing",
+              "docId": 150092966,
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "解构重庆 | 人生河海",
+                  "slug": "a_deconstructed_chongqing",
+                  "docId": 163814995,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "doc",
+              "title": "街景里的海南 Hainan Is. in SV｜嘉禾",
+              "slug": "hainan_is_in_sv",
+              "docId": 145439724,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "甘孜藏族自治州丨维桢",
+              "slug": "ganzi",
+              "docId": 236902968,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "西藏自治区 | jasy",
+              "slug": "xizang",
+              "docId": 156579828,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "香港擴充｜IamPretend",
+              "slug": "hongkong_extension",
+              "docId": 182256678,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "其他",
+          "children": [
+            {
+              "kind": "doc",
+              "title": "目击百度/腾讯街景车/人",
+              "slug": "iyvd8997a1iu3fau",
+              "docId": 278653333,
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "title": "世界教程",
+      "children": [
+        {
+          "kind": "section",
+          "title": "Plonk It",
+          "children": [
+            {
+              "kind": "doc",
+              "title": "系列教程简介",
+              "slug": "plonkit",
+              "docId": 157244780,
+              "children": []
+            },
+            {
+              "kind": "section",
+              "title": "非洲",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "博茨瓦纳",
+                  "slug": "botswana",
+                  "docId": 157244747,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "埃及",
+                  "slug": "egypt",
+                  "docId": 157244751,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "斯威士兰",
+                  "slug": "eswatini",
+                  "docId": 157244805,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "加纳",
+                  "slug": "ghana",
+                  "docId": 157244722,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "肯尼亚",
+                  "slug": "kenya",
+                  "docId": 157244764,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "莱索托",
+                  "slug": "lesotho",
+                  "docId": 157244786,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "马达加斯加",
+                  "slug": "madagascar",
+                  "docId": 157244782,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "马里",
+                  "slug": "mali",
+                  "docId": 157244744,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "纳米比亚",
+                  "slug": "namibia",
+                  "docId": 224186228,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "尼日利亚",
+                  "slug": "nigeria",
+                  "docId": 164185608,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "留尼汪",
+                  "slug": "reunion",
+                  "docId": 157244729,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "卢旺达",
+                  "slug": "rwanda",
+                  "docId": 157244732,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "塞内加尔",
+                  "slug": "senegal",
+                  "docId": 157244775,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "南非",
+                  "slug": "south-africa",
+                  "docId": 157244748,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "圣多美和普林西比",
+                  "slug": "sao-tome-and-principe",
+                  "docId": 165058158,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "坦桑尼亚",
+                  "slug": "tanzania",
+                  "docId": 157244746,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "突尼斯",
+                  "slug": "tunisia",
+                  "docId": 157244759,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "乌干达",
+                  "slug": "uganda",
+                  "docId": 157244792,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "亚洲",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "塞浦路斯",
+                  "slug": "cyprus",
+                  "docId": 222029479,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "孟加拉国",
+                  "slug": "bangladesh",
+                  "docId": 157244760,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "不丹",
+                  "slug": "bhutan",
+                  "docId": 157244797,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "英属印度洋领地",
+                  "slug": "british-indian-ocean-territory",
+                  "docId": 156337854,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "柬埔寨",
+                  "slug": "cambodia",
+                  "docId": 157244769,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "中华人民共和国",
+                  "slug": "china",
+                  "docId": 157244872,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "印度",
+                  "slug": "india",
+                  "docId": 170150924,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "印度尼西亚",
+                  "slug": "indonesia",
+                  "docId": 157244725,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "伊拉克",
+                  "slug": "iraq",
+                  "docId": 158410648,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "巴以地区",
+                  "slug": "israel-west-bank",
+                  "docId": 157244863,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "日本",
+                  "slug": "japan",
+                  "docId": 157245097,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "约旦",
+                  "slug": "jordan",
+                  "docId": 157244836,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "哈萨克斯坦",
+                  "slug": "kazakhstan",
+                  "docId": 164185684,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "吉尔吉斯斯坦",
+                  "slug": "krygyzstan",
+                  "docId": 157244820,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "老挝",
+                  "slug": "laos",
+                  "docId": 157244853,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "黎巴嫩",
+                  "slug": "lebanon",
+                  "docId": 164185485,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "马来西亚",
+                  "slug": "malaysia",
+                  "docId": 157244859,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "蒙古",
+                  "slug": "mongolia",
+                  "docId": 172663815,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "尼泊尔",
+                  "slug": "nepal",
+                  "docId": 158410607,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "阿曼",
+                  "slug": "oman",
+                  "docId": 193462200,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "巴基斯坦",
+                  "slug": "pakistan",
+                  "docId": 158410638,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "菲律宾",
+                  "slug": "philippines",
+                  "docId": 185586758,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "卡塔尔",
+                  "slug": "qatar",
+                  "docId": 157244823,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "新加坡",
+                  "slug": "singapore",
+                  "docId": 157244846,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "韩国",
+                  "slug": "south-korea",
+                  "docId": 157244834,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "斯里兰卡",
+                  "slug": "sri-lanka",
+                  "docId": 157244813,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "泰国",
+                  "slug": "thailand",
+                  "docId": 157244809,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "土耳其",
+                  "slug": "turkey",
+                  "docId": 157245124,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "阿拉伯联合酋长国",
+                  "slug": "united-arab-emirates",
+                  "docId": 157244903,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "越南",
+                  "slug": "vietnam",
+                  "docId": 239450546,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "欧洲",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "阿尔巴尼亚",
+                  "slug": "albania",
+                  "docId": 157244873,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "安道尔",
+                  "slug": "andorra",
+                  "docId": 157244869,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "奥地利",
+                  "slug": "austria",
+                  "docId": 157244900,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "亚速尔群岛",
+                  "slug": "azores",
+                  "docId": 188365254,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "白俄罗斯",
+                  "slug": "belarus",
+                  "docId": 157244906,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "比利时",
+                  "slug": "belgium",
+                  "docId": 157244887,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "保加利亚",
+                  "slug": "bulgaria",
+                  "docId": 162151177,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "克罗地亚",
+                  "slug": "croatia",
+                  "docId": 157244889,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "捷克",
+                  "slug": "czechia",
+                  "docId": 157244879,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "丹麦",
+                  "slug": "denmark",
+                  "docId": 157244897,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "爱沙尼亚",
+                  "slug": "estonia",
+                  "docId": 157244935,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "法罗群岛",
+                  "slug": "faroe-islands",
+                  "docId": 157244931,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "芬兰",
+                  "slug": "finland",
+                  "docId": 157244922,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "法国",
+                  "slug": "france",
+                  "docId": 157245085,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "德国",
+                  "slug": "germany",
+                  "docId": 157244942,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "直布罗陀",
+                  "slug": "gibraltar",
+                  "docId": 157244915,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "希腊",
+                  "slug": "greece",
+                  "docId": 157244908,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "匈牙利",
+                  "slug": "hungary",
+                  "docId": 157244912,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "冰岛",
+                  "slug": "iceland",
+                  "docId": 157244927,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "爱尔兰",
+                  "slug": "ireland",
+                  "docId": 157244938,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "马恩岛",
+                  "slug": "isle-of-man",
+                  "docId": 157244957,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "意大利",
+                  "slug": "italy",
+                  "docId": 157244945,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "泽西",
+                  "slug": "jersey",
+                  "docId": 157244971,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "拉脱维亚",
+                  "slug": "latvia",
+                  "docId": 157244993,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "列支敦士登",
+                  "slug": "liechtenstein",
+                  "docId": 188845870,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "立陶宛",
+                  "slug": "lithuania",
+                  "docId": 157244967,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "卢森堡",
+                  "slug": "luxembourg",
+                  "docId": 157244984,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "马德拉群岛",
+                  "slug": "madeira",
+                  "docId": 188365252,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "马耳他",
+                  "slug": "malta",
+                  "docId": 157244962,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "摩纳哥",
+                  "slug": "monaco",
+                  "docId": 157244947,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "黑山",
+                  "slug": "montenegro",
+                  "docId": 157244974,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "荷兰",
+                  "slug": "netherlands",
+                  "docId": 157244982,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "北马其顿",
+                  "slug": "north-macedonia",
+                  "docId": 157244953,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "挪威",
+                  "slug": "norway",
+                  "docId": 157244964,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "波兰",
+                  "slug": "poland",
+                  "docId": 157244994,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "葡萄牙",
+                  "slug": "portugal",
+                  "docId": 188348561,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "罗马尼亚",
+                  "slug": "romania",
+                  "docId": 157245000,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "俄罗斯",
+                  "slug": "russia",
+                  "docId": 157244979,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "圣马力诺",
+                  "slug": "san-marino",
+                  "docId": 157245004,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "塞尔维亚",
+                  "slug": "serbia",
+                  "docId": 157245026,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "斯洛伐克",
+                  "slug": "slovakia",
+                  "docId": 157245013,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "斯洛文尼亚",
+                  "slug": "slovenia",
+                  "docId": 157245029,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "西班牙",
+                  "slug": "spain",
+                  "docId": 157245019,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "斯瓦尔巴",
+                  "slug": "svalbard",
+                  "docId": 157245009,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "瑞典",
+                  "slug": "sweden",
+                  "docId": 157245022,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "瑞士",
+                  "slug": "switzerland",
+                  "docId": 157245035,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "乌克兰",
+                  "slug": "ukraine",
+                  "docId": 157245039,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "英国",
+                  "slug": "united-kingdom",
+                  "docId": 157245032,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "北美洲",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "阿拉斯加",
+                  "slug": "alaska",
+                  "docId": 157244671,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "百慕大",
+                  "slug": "bermuda",
+                  "docId": 157244716,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "加拿大",
+                  "slug": "canada",
+                  "docId": 157244637,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "哥斯达黎加",
+                  "slug": "costa_rica",
+                  "docId": 188346911,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "多米尼加",
+                  "slug": "dominican",
+                  "docId": 157244647,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "格陵兰",
+                  "slug": "greenland",
+                  "docId": 157244660,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "危地马拉",
+                  "slug": "guatemala",
+                  "docId": 157244707,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "夏威夷",
+                  "slug": "hawaii",
+                  "docId": 157244680,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "马提尼克",
+                  "slug": "martinique",
+                  "docId": 157245130,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "墨西哥",
+                  "slug": "mexico",
+                  "docId": 157245091,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "巴拿马",
+                  "slug": "panama",
+                  "docId": 157465263,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "波多黎各",
+                  "slug": "puerto-rico",
+                  "docId": 157244683,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "圣皮埃尔和密克隆",
+                  "slug": "saint-pierre-and-miquelon",
+                  "docId": 157245128,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "美国本土外小岛屿",
+                  "slug": "us-minor-outlying-islands",
+                  "docId": 157244702,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "美属维尔京群岛",
+                  "slug": "us-virgin-islands",
+                  "docId": 157244698,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "美国",
+                  "slug": "united-states",
+                  "docId": 157244664,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "大洋洲",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "美属萨摩亚",
+                  "slug": "american-samoa",
+                  "docId": 157244688,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "澳大利亚",
+                  "slug": "australia",
+                  "docId": 157244658,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "圣诞岛",
+                  "slug": "christmas-island",
+                  "docId": 157244652,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "科科斯群岛",
+                  "slug": "cocos-islands",
+                  "docId": 157244721,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "关岛",
+                  "slug": "guam",
+                  "docId": 157244690,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "新西兰",
+                  "slug": "new-zealand",
+                  "docId": 157244641,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "北马里亚纳群岛",
+                  "slug": "northern-mariana-islands",
+                  "docId": 157244694,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "皮特凯恩群岛",
+                  "slug": "pitcairn-islands",
+                  "docId": 157245135,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "瓦努阿图",
+                  "slug": "vanuatu",
+                  "docId": 157245139,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "南美洲",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "阿根廷",
+                  "slug": "argentina",
+                  "docId": 157245051,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "玻利维亚",
+                  "slug": "bolivia",
+                  "docId": 157245116,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "巴西",
+                  "slug": "brazil",
+                  "docId": 157245063,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "智利",
+                  "slug": "chile",
+                  "docId": 157245059,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "哥伦比亚",
+                  "slug": "colombia",
+                  "docId": 157245045,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "库拉索",
+                  "slug": "curacao",
+                  "docId": 157245069,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "厄瓜多尔",
+                  "slug": "ecuador",
+                  "docId": 157245107,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "福克兰群岛",
+                  "slug": "falkland-islands",
+                  "docId": 157245077,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "秘鲁",
+                  "slug": "peru",
+                  "docId": 181086394,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "南乔治亚和南桑威奇群岛",
+                  "slug": "south-georgia-sandwich-islands",
+                  "docId": 157245073,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "乌拉圭",
+                  "slug": "uruguay",
+                  "docId": 157245082,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "doc",
+              "title": "南极洲",
+              "slug": "antarctica",
+              "docId": 161319038,
+              "children": []
+            },
+            {
+              "kind": "section",
+              "title": "其他",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "跨国越境街景",
+                  "slug": "spillover-countries",
+                  "docId": 157245102,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "中土世界",
+                  "slug": "middle-earth",
+                  "docId": 157245120,
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "RMRG",
+          "children": [
+            {
+              "kind": "doc",
+              "title": "系列教程简介",
+              "slug": "rmrg",
+              "docId": 239626619,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "（施工中）中国台湾",
+              "slug": "gwepd0g3wpqfbd4c",
+              "docId": 270850669,
+              "hidden": true,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "（施工中）罗马尼亚",
+              "slug": "khr4r2oul2l4cd43",
+              "docId": 272706792,
+              "hidden": true,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "（施工中）孟加拉国",
+              "slug": "vfl8c0tkzezapemb",
+              "docId": 272556227,
+              "hidden": true,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "（施工中）希腊",
+              "slug": "guide_to_regionguess_greece",
+              "docId": 255747444,
+              "hidden": true,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "意大利",
+              "slug": "guide_to_regionguess_italy",
+              "docId": 255574773,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "土耳其",
+              "slug": "guide_to_regionguess_turkey",
+              "docId": 232651672,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "菲律宾",
+              "slug": "guide_to_regionguess_philippines",
+              "docId": 241590885,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "社区汉化",
+          "children": [
+            {
+              "kind": "doc",
+              "title": "南部非洲语言教程 - AtomoMC",
+              "slug": "southern_african_languages",
+              "docId": 173793553,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "南非景观深度教程 - Jonathan",
+              "slug": "south_africa_in_depth_landscape_guide",
+              "docId": 132993668,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "南非进阶Meta - l.upus",
+              "slug": "metas_and_tips_for_south_africa",
+              "docId": 228476685,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "更详细的菲律宾 - sleepfor8hx3",
+              "slug": "the_philippines_guide_2025",
+              "docId": 233829770,
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "菲律宾电线杆贴纸教学",
+                  "slug": "the_philippines_pole_stickers_detailed",
+                  "docId": 233866778,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "doc",
+              "title": "法国定位技巧 - Guigz",
+              "slug": "france_tips_for_geoguessr",
+              "docId": 144348937,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "可学习的俄罗斯：补充指南 - Illusion",
+              "slug": "a_learnable_russia_supplementary_guide",
+              "docId": 143110072,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "可学习的俄罗斯+：补充指南",
+              "slug": "zl50oaeksnyiqg5n",
+              "docId": 250434583,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "西班牙最详解 - Gorka",
+              "slug": "complementary_guide_of_spain",
+              "docId": 162661884,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "解构墨西哥 - Addlama",
+              "slug": "mexico_deconstructed",
+              "docId": 137209186,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "新西兰终极指南 - Brainy",
+              "slug": "the_ultimate_guide_to_new_zealand",
+              "docId": 232126581,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "玻利维亚教程终版 - Jonathan",
+              "slug": "ultimative_bolivia_guide",
+              "docId": 132609514,
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "玻利维亚景观概览",
+                  "slug": "bolivian_sv_vibe",
+                  "docId": 132632848,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "doc",
+              "title": "一个可学习的智利 - Palmerranian",
+              "slug": "a_learnable_chile",
+              "docId": 239434989,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "寻友教程",
+          "children": [
+            {
+              "kind": "section",
+              "title": "专题",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "【永久】图寻精确定位的特征识别方法",
+                  "slug": "zaay532vghs6cu7r",
+                  "docId": 270934975,
+                  "children": []
+                },
+                {
+                  "kind": "section",
+                  "title": "【2026】各国电线杆Meta - 阿空加瓜的雪",
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "各国电线杆 meta大汇总（欧）",
+                      "slug": "pvxwbo2qd8otr4ts",
+                      "docId": 262244853,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "各国电线杆meta大汇总（亚，非，大洋）",
+                      "slug": "ngcrbycbg90cdo1s",
+                      "docId": 262244887,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "各国电线杆meta大汇总（北美，南美）",
+                      "slug": "lfopldqs78yvhrbc",
+                      "docId": 262244865,
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2025】特殊街景车进阶 - Eastrd",
+                  "slug": "google_special_car",
+                  "docId": 181243245,
+                  "children": []
+                },
+                {
+                  "kind": "section",
+                  "title": "【永久】语言识别 - AstroHUGE",
+                  "children": [
+                    {
+                      "kind": "link",
+                      "title": "P1 语言识别概论",
+                      "href": "https://www.bilibili.com/video/BV1PN4y1y7sq/?spm_id_from=333.999.0.0&vd_source=a75ccbb106b2809df3482e65c7625621",
+                      "children": []
+                    },
+                    {
+                      "kind": "link",
+                      "title": "P2 罗曼语族",
+                      "href": "https://www.bilibili.com/video/BV1Uc411q7Z8/?spm_id_from=333.999.0.0&vd_source=a75ccbb106b2809df3482e65c7625621",
+                      "children": []
+                    },
+                    {
+                      "kind": "link",
+                      "title": "P3 西里尔、希腊转写",
+                      "href": "https://www.bilibili.com/video/BV14g4y1U7pp/?spm_id_from=333.999.0.0&vd_source=a75ccbb106b2809df3482e65c7625621",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "国别",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "【2026】尼泊尔 - Minecarbth & MrPotota",
+                  "slug": "nepal_minecarbth_mrpotota",
+                  "docId": 233090579,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2026】尼日利亚 - Teutonique",
+                  "slug": "nigeria_teutonique",
+                  "docId": 257635292,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2026】夏威夷区域猜测进阶教程",
+                  "slug": "hawaii_1molsio2",
+                  "docId": 248579101,
+                  "children": []
+                },
+                {
+                  "kind": "link",
+                  "title": "【2025】俄罗斯系统教程 - 陀飞轮",
+                  "href": "https://space.bilibili.com/677117382/lists/5755885",
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2025】秘鲁地区猜测指南 - Herkules",
+                  "slug": "peru_region_guessing_guide",
+                  "docId": 246484570,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2025】一个可学习的美国 - USA_Weltch",
+                  "slug": "usa_new_weltch",
+                  "docId": 227817852,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2025】印度尼西亚 - MrPotota",
+                  "slug": "indonesia_mrpotota",
+                  "docId": 135347671,
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "Chap.1 - 区域总论",
+                      "slug": "general_introduction_of_indonesia_atlanblade_mrpotota",
+                      "docId": 229791645,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "Chap.2 - 苏门答腊",
+                      "slug": "sumatra_atlanblade_mrpotota",
+                      "docId": 229791711,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "Chap.3 - 爪哇",
+                      "slug": "java_atlanblade_mrpotota",
+                      "docId": 229791723,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "Chap.4 - 努沙登加拉",
+                      "slug": "nusa_tenggara_atlanblade_mrpotota",
+                      "docId": 229791700,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "Chap.5 - 加里曼丹",
+                      "slug": "kalimantan_atlanblade_mrpotota",
+                      "docId": 229791682,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "Chap.6 - 苏拉威西 & 北马鲁古",
+                      "slug": "sulawesi_and_maluku_atlanblade_mrpotota",
+                      "docId": 229791668,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "Chap.7 - 重点道路记忆",
+                      "slug": "roads_of_indonesia_atlanblade_mrpotota",
+                      "docId": 229791907,
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2025】可学习阿根廷：学习指南（辅助文档） - 周zhou",
+                  "slug": "a_learnable_argentina",
+                  "docId": 244341320,
+                  "children": []
+                },
+                {
+                  "kind": "section",
+                  "title": "【2024】解构加拿大",
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "西北地区",
+                      "slug": "canada_nw",
+                      "docId": 156337189,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "育空地区",
+                      "slug": "canada_yt",
+                      "docId": 166764038,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "草原三省",
+                      "slug": "ca_prairie",
+                      "docId": 174886828,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "魁北克省",
+                      "slug": "canada_quebec",
+                      "docId": 179587735,
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2024】俄罗斯 - observer07",
+                  "slug": "russia_observer07",
+                  "docId": 136104106,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2024】俄罗斯远东白车 - 峦江",
+                  "slug": "ru_fareast",
+                  "docId": 174801908,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2024】萨哈共和国 Республика Саха",
+                  "slug": "sakha",
+                  "docId": 178376622,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2024】一个对走向的哈萨克斯坦 - leclerccc.",
+                  "slug": "kazakhstan_leclerccc",
+                  "docId": 177863483,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2024】蒙古新覆盖 街景车教程 - FKTO3785",
+                  "slug": "mongolia_new_car_meta",
+                  "docId": 209039890,
+                  "children": []
+                },
+                {
+                  "kind": "section",
+                  "title": "【2023】易混国家 - 坤坤鸽鸽真爱粉",
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "易混国家（1）——墨西哥 西班牙 希腊 土耳其",
+                      "slug": "confused_1",
+                      "docId": 127743653,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "易混国家（2）——东南亚",
+                      "slug": "confused_2",
+                      "docId": 127778391,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "易混国家（3）——塞内加尔 尼日利亚 肯尼亚",
+                      "slug": "confused_3",
+                      "docId": 127944529,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "易混国家（4）——哥伦比亚 厄瓜多尔 秘鲁",
+                      "slug": "confused_4",
+                      "docId": 128105112,
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "kind": "link",
+                  "title": "【2023】日本区域定位教程 - 卡卡罗东",
+                  "href": "https://space.bilibili.com/11949556/lists/1315441",
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2023】美利坚合众国 - Mistystar",
+                  "slug": "usa_mistystar_observer",
+                  "docId": 134084400,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "【2023】芬兰附录 - 嘉禾",
+                  "slug": "finland_appendix",
+                  "docId": 132552019,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "×未完成×",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "【2025】不丹 - MrPotota",
+                  "slug": "bhutan_talloran",
+                  "docId": 228584899,
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "综合技巧",
+          "children": [
+            {
+              "kind": "doc",
+              "title": "【2025】谷歌街景覆盖与代数",
+              "slug": "coverage_and_generations",
+              "docId": 127982782,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "【2025】国家电话区号",
+              "slug": "phone_codes",
+              "docId": 138672202,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "【2024】水箱教程",
+              "slug": "water_tank",
+              "docId": 136453372,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "【2024】基础特殊街景车",
+              "slug": "basic_metacars",
+              "docId": 134584745,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "【2025】有关图表",
+              "slug": "diagram",
+              "docId": 133962925,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "地理指南",
+          "children": [
+            {
+              "kind": "section",
+              "title": "自然地理",
+              "children": [
+                {
+                  "kind": "section",
+                  "title": "植被植物｜周树人",
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "炒饭植物法帖子搬运—周树人",
+                      "slug": "chaofun_vegetation",
+                      "docId": 181586176,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "中国植被——周树人",
+                      "slug": "chinese_vegetation",
+                      "docId": 177861637,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "全球特殊分布棕榈——周树人",
+                      "slug": "palm",
+                      "docId": 150683643,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "欧洲植被总论 - 周树人",
+                      "slug": "european_vegetation",
+                      "docId": 134891167,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "欧洲植被—中欧-周树人",
+                      "slug": "central_europe_vegetation",
+                      "docId": 136104002,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "大洋洲—新西兰植被 - 周树人",
+                      "slug": "new_zealand_vegetation",
+                      "docId": 135409857,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "东南亚-印度尼西亚植被-周树人",
+                      "slug": "indonesia_vegetation",
+                      "docId": 136890873,
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "kind": "section",
+                  "title": "气候气象",
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "柯本气候分类法",
+                      "slug": "koppen",
+                      "docId": 127982790,
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "kind": "section",
+                  "title": "生物群系",
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "生物群系",
+                      "slug": "biome",
+                      "docId": 127982797,
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "人文地理",
+              "children": [
+                {
+                  "kind": "section",
+                  "title": "语言文字",
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "语言文字概述",
+                      "slug": "language",
+                      "docId": 127982786,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "婆罗米系文字",
+                      "slug": "brahmic",
+                      "docId": 127982807,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "拉丁字母",
+                      "slug": "latin",
+                      "docId": 127982785,
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "国家特征",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "美利坚合众国公路系统",
+                  "slug": "us_highways",
+                  "docId": 127982824,
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "section",
+      "title": "关于图寻",
+      "children": [
+        {
+          "kind": "section",
+          "title": "说明",
+          "children": [
+            {
+              "kind": "doc",
+              "title": "违规封禁规则",
+              "slug": "rules",
+              "docId": 191183086,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "赛季更替说明",
+              "slug": "season",
+              "docId": 131880314,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "图寻志愿者",
+              "slug": "volunteer",
+              "docId": 199652487,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "版权声明",
+              "slug": "copyright",
+              "docId": 242231904,
+              "children": []
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "服务",
+          "children": [
+            {
+              "kind": "doc",
+              "title": "日挑投稿指南",
+              "slug": "daily_challenge_guide",
+              "docId": 280047538,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "自组赛事指南",
+              "slug": "tournament_organization_guide",
+              "docId": 174870907,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "相关内容推荐",
+              "slug": "suggested_resources",
+              "docId": 112831165,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "图寻交流各群",
+              "slug": "chatting_group",
+              "docId": 159112942,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "街景添加方法",
+              "slug": "added",
+              "docId": 127982447,
+              "children": []
+            },
+            {
+              "kind": "doc",
+              "title": "题库批量制作",
+              "slug": "mapping",
+              "docId": 127749055,
+              "children": []
+            },
+            {
+              "kind": "section",
+              "title": "中国匹配题库",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "一个完整的中国 A Complete China",
+                  "slug": "acc_introduction",
+                  "docId": 286955065,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "一个完整的中国_配比表",
+                  "slug": "acc_distribution",
+                  "docId": 286729143,
+                  "children": []
+                },
+                {
+                  "kind": "doc",
+                  "title": "一个完整的中国_更新日志",
+                  "slug": "acc_journal",
+                  "docId": 286965893,
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "section",
+          "title": "比赛",
+          "children": [
+            {
+              "kind": "section",
+              "title": "中国",
+              "children": [
+                {
+                  "kind": "section",
+                  "title": "归档",
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "图寻中国第三届娱乐赛",
+                      "slug": "comp_cn_ent_3",
+                      "docId": 225063300,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "图寻中国第一届娱乐赛",
+                      "slug": "comp_cn_ent_1",
+                      "docId": 194002640,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "图寻中国第二届娱乐赛",
+                      "slug": "comp_cn_ent_2",
+                      "docId": 200106131,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "图寻中国第五届组队赛",
+                      "slug": "comp_cn_team_5",
+                      "docId": 203409008,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "图寻中国第六届个人赛",
+                      "slug": "comp_cn_solo_6",
+                      "docId": 213972815,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "图寻中国第六届组队赛",
+                      "slug": "comp_cn_team_6",
+                      "docId": 222952633,
+                      "children": []
+                    },
+                    {
+                      "kind": "doc",
+                      "title": "图寻中国第七届组队赛",
+                      "slug": "comp_cn_team_7",
+                      "docId": 286164945,
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "世界",
+              "children": [
+                {
+                  "kind": "section",
+                  "title": "归档",
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "图寻世界第九届个人赛",
+                      "slug": "comp_world_solo_9",
+                      "docId": 224429987,
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "section",
+              "title": "高校赛",
+              "children": [
+                {
+                  "kind": "doc",
+                  "title": "图寻第四届高校赛",
+                  "slug": "comp_uni_4",
+                  "docId": 224033737,
+                  "children": [
+                    {
+                      "kind": "doc",
+                      "title": "西湖十景-曲院风荷 An Integrated World 题库配比",
+                      "slug": "distribution_ainw",
+                      "docId": 228404839,
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "doc",
+      "title": "图寻更新日志",
+      "slug": "changelog",
+      "docId": 108238414,
+      "children": []
+    },
+    {
+      "kind": "doc",
+      "title": "图寻 App 更新日志",
+      "slug": "app_changelog",
+      "docId": 149491872,
+      "children": []
+    }
+  ],
+  "syncedAt": "2026-12-19T07:50:22.666Z",
+  "stats": {
+    "docsInToc": 262,
+    "docsWithContent": 253,
+    "chars": 4864877,
+    "failures": 9
+  },
+  "failures": [
+    {
+      "slug": "iyvd8997a1iu3fau",
+      "title": "目击百度/腾讯街景车/人",
+      "error": "HTTP 403"
+    },
+    {
+      "slug": "china",
+      "title": "中华人民共和国",
+      "error": "HTTP 403"
+    },
+    {
+      "slug": "gwepd0g3wpqfbd4c",
+      "title": "（施工中）中国台湾",
+      "error": "HTTP 404"
+    },
+    {
+      "slug": "khr4r2oul2l4cd43",
+      "title": "（施工中）罗马尼亚",
+      "error": "正文为空"
+    },
+    {
+      "slug": "vfl8c0tkzezapemb",
+      "title": "（施工中）孟加拉国",
+      "error": "HTTP 404"
+    },
+    {
+      "slug": "guide_to_regionguess_greece",
+      "title": "（施工中）希腊",
+      "error": "HTTP 404"
+    },
+    {
+      "slug": "canada_nw",
+      "title": "西北地区",
+      "error": "HTTP 404"
+    },
+    {
+      "slug": "acc_distribution",
+      "title": "一个完整的中国_配比表",
+      "error": "正文为空"
+    },
+    {
+      "slug": "distribution_ainw",
+      "title": "西湖十景-曲院风荷 An Integrated World 题库配比",
+      "error": "正文为空"
+    }
+  ]
+}

@@ -1,0 +1,300 @@
+/**
+ * 图寻模式 · DSH 插件
+ * 工具：知识库检索/读取/目录 + 证据账本 + 配额闸门。
+ */
+import { browseCatalog, readArticle, searchKnowledge } from './knowledge.js'
+import {
+  LedgerError, addEvidence, addHypothesis, addNextCheck, closeCase, formatLedger,
+  getLedger, openCase, updateEvidence, updateHypothesis,
+} from './ledger.js'
+import {
+  QuotaError, acquireQuota, approveQuota, formatAcquireResult, formatApproveResult,
+  formatQuotaStatus, formatStartResult, getQuotaStatus, startImage,
+} from './quota.js'
+
+export const name = 'dsh-tuxun-knowledge'
+export const inject = ['tools']
+
+/**
+ * 与 @deepseek-ai/dsh-tools 的 defineTool 产出一致的普通工具对象。
+ * 不直接 import 该包，保证插件目录在 profile 之外也能被独立加载。
+ */
+function makeTool({ name, description, properties = {}, required = [], execute }) {
+  return {
+    name,
+    description,
+    parameters: {
+      type: 'object',
+      properties,
+      ...(required.length ? { required } : {}),
+    },
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: value }],
+    },
+    async execute(args) {
+      return execute(args ?? {})
+    },
+  }
+}
+
+function formatSearch(result, limit) {
+  const { query, total, hits } = result
+  const expandedNote = result.expanded?.length
+    ? `模糊线索扩展：${result.expanded.map(g => `${g.name} → ${g.terms.join(' / ')}`).join('；')}`
+    : null
+  if (!hits.length) {
+    return [`图寻知识库：没有检索到与“${query}”相关的文章。`, expandedNote, '试试更短的关键词（如：电线杆、车牌、路桩、日本、沙漠），多个关键词用空格分隔。'].filter(Boolean).join('\n')
+  }
+  const lines = [`图寻知识库检索“${query}”：共 ${total} 篇相关，显示前 ${Math.min(hits.length, limit)} 篇。`]
+  if (expandedNote) lines.push(expandedNote)
+  hits.forEach((hit, i) => {
+    lines.push('')
+    lines.push(`${i + 1}. 《${hit.title}》 [${hit.slug}]`)
+    if (hit.path.length) lines.push(`   目录：${hit.path.join(' / ')}`)
+    lines.push(`   原文：${hit.url}`)
+    lines.push(`   命中：标题 ${hit.titleHits} 处 / 正文 ${hit.contentHits} 处`)
+    if (hit.snippet) lines.push(`   摘录：${hit.snippet}`)
+  })
+  lines.push('')
+  lines.push('用 tuxun_kb_read(ref="上面的 slug") 读全文；长文可带 offset 分段读。')
+  return lines.join('\n')
+}
+
+function formatRead(result, ref) {
+  if (result.status === 'not-found') {
+    return `图寻知识库中没有找到文章“${ref}”。请用 tuxun_kb_search 先检索，或 tuxun_kb_catalog 查看目录。`
+  }
+  if (result.status === 'ambiguous') {
+    const lines = [`“${ref}”匹配到多篇文章，请用更准确的标题或 slug：`]
+    for (const c of result.candidates) {
+      lines.push(`- 《${c.title}》 [${c.slug}]${c.path.length ? ` — ${c.path.join(' / ')}` : ''}`)
+    }
+    return lines.join('\n')
+  }
+  const { doc } = result
+  const head = [
+    `# 《${doc.title}》`,
+    `slug：${doc.slug}`,
+    doc.sectionPath?.length ? `目录：${doc.sectionPath.join(' / ')}` : null,
+    `原文：${doc.url}`,
+    doc.updatedAt ? `更新时间：${doc.updatedAt}` : null,
+  ].filter(Boolean)
+  if (result.status === 'empty' || result.status === 'unavailable') {
+    return [...head, '', `这篇文档已收入目录，但当前不可读：${doc.unavailableReason || '语雀未返回正文'}。`, '可用其他资料继续查证；不要编造这篇的正文。'].join('\n')
+  }
+  const lines = [...head]
+  if (result.offset === 0 && result.total <= result.end) {
+    lines.push('', result.content)
+  } else {
+    lines.push('', `（以下为正文第 ${result.offset + 1}–${result.end} 字，共 ${result.total} 字）`, '', result.content)
+    if (result.hasMore) lines.push('', `… 还有 ${result.total - result.end} 字。继续读：tuxun_kb_read(ref="${doc.slug}", offset=${result.end})`)
+    else lines.push('', '（已读到文末）')
+  }
+  return lines.join('\n')
+}
+
+function formatCatalog(result) {
+  if (result.scope === 'top') {
+    if (!result.rows.length) return '图寻知识库目录为空。'
+    const lines = ['《图寻文档》顶级目录（用 tuxun_kb_catalog(query="关键词") 按标题或路径找更细的条目）：']
+    for (const e of result.rows) {
+      if (e.kind === 'section') lines.push(`- ▸ ${e.title}（${e.childCount} 个子项）`)
+      else if (e.kind === 'doc') lines.push(`- 《${e.title}》 [${e.slug}]${e.available === false ? '（正文不可读）' : ''}`)
+      else if (e.kind === 'link') lines.push(`- ↗ ${e.title} → ${e.href}`)
+    }
+    return lines.join('\n')
+  }
+  if (!result.rows.length) return `目录中没有匹配“${result.query}”的标题或路径。`
+  const lines = [`图寻知识库目录：匹配“${result.query}”共 ${result.total} 条${result.total > result.rows.length ? `，显示前 ${result.rows.length} 条` : ''}。`]
+  for (const e of result.rows) {
+    const trail = [...e.path, e.title]
+    if (e.kind === 'section') lines.push(`- ▸ ${trail.join(' / ')}（${e.childCount} 个子项）`)
+    else if (e.kind === 'doc') lines.push(`- 《${e.title}》 [${e.slug}]${e.available === false ? '（正文不可读）' : ''} — ${trail.join(' / ')}`)
+    else if (e.kind === 'link') lines.push(`- ↗ ${trail.join(' / ')} → ${e.href}`)
+  }
+  return lines.join('\n')
+}
+
+const searchTool = makeTool({
+  name: 'tuxun_kb_search',
+  description: '检索《图寻文档》本地中文知识库（完整目录 262 篇，其中 253 篇正文可读；含各国/地区线索、车牌、路桩、电线杆、道路标线、建筑、植被、街景覆盖与游戏机制）。支持模糊描述别名扩展（如“棱状电线杆”会扩展为凹槽/条纹/棱柱/螺纹等；别写说明），返回标题、slug、路径、链接和摘录。做图寻判断前查具体特征；多个关键词用空格分隔。',
+  properties: {
+    query: { type: 'string', description: '关键词，如“马来西亚 车牌”“日本 电线杆”“Gen 4”' },
+    limit: { type: 'number', description: '返回篇数，1–10，默认 5' },
+  },
+  required: ['query'],
+  async execute(args) {
+    const limit = Math.max(1, Math.min(10, Math.trunc(args.limit ?? 5)))
+    const result = await searchKnowledge(String(args.query), { limit })
+    return formatSearch(result, limit)
+  },
+})
+
+const readTool = makeTool({
+  name: 'tuxun_kb_read',
+  description: '读取一篇《图寻文档》文章。ref 可以是 slug（如 japan）、文章标题（如“日本”）或语雀原文链接。长文默认最多返回 8000 字；用 offset 继续读下一段（参数 offset 是已经读过的字符数）。先搜索再读，避免只凭标题猜内容。',
+  properties: {
+    ref: { type: 'string', description: '文档 slug、标题或语雀链接' },
+    offset: { type: 'number', description: '从正文第几个字符开始，默认 0' },
+    limit: { type: 'number', description: '本次最多读取多少个字符，默认 8000，范围 200–20000' },
+  },
+  required: ['ref'],
+  async execute(args) {
+    const result = await readArticle(String(args.ref), { offset: args.offset, limit: args.limit })
+    return formatRead(result, String(args.ref))
+  },
+})
+
+const catalogTool = makeTool({
+  name: 'tuxun_kb_catalog',
+  description: '浏览《图寻文档》目录树。不带 query 返回顶级目录；带 query 按标题或目录路径匹配（如“中国”“欧洲”“建议”），返回章节与文章所在路径。用于不确定该查什么关键词时。',
+  properties: {
+    query: { type: 'string', description: '目录/标题关键词，留空看顶级目录' },
+    limit: { type: 'number', description: '最多列出多少条，默认 60，上限 200' },
+  },
+  async execute(args) {
+    const result = await browseCatalog({ query: String(args.query ?? ''), limit: args.limit })
+    return formatCatalog(result)
+  },
+})
+
+async function runLedger(args) {
+  const action = String(args.action ?? 'status').trim().toLowerCase()
+  switch (action) {
+    case 'status': {
+      const { active } = await getLedger()
+      return formatLedger(active)
+    }
+    case 'export': {
+      const { active } = await getLedger()
+      return active ? JSON.stringify(active, null, 2) : '当前没有进行中的案件。'
+    }
+    case 'open': {
+      const opened = await openCase({ title: args.title ?? '' })
+      const quota = await startImage({ title: opened.title })
+      return `${formatLedger(opened)}\n\n${formatStartResult(quota)}`
+    }
+    case 'add_hypothesis': {
+      const result = await addHypothesis({ label: args.label, level: args.level, note: args.note })
+      return `${formatLedger(result.case)}\n${result.existed ? '该候选已存在，未重复创建。' : `已新增候选 ${result.hypothesis.id}。`}`
+    }
+    case 'add_evidence': {
+      const result = await addEvidence({
+        claim: args.claim, observation: args.observation, scale: args.scale, scope: args.scope,
+        context: args.context, reliability: args.reliability, supports: args.supports,
+        rejects: args.rejects, source: args.source,
+      })
+      const auto = result.createdHypotheses?.length
+        ? `\n自动登记了未分层候选：${result.createdHypotheses.join('、')}。请按地理尺度评估它们，必要时用 add_hypothesis / update_hypothesis 标注 level。`
+        : ''
+      return `${formatLedger(result.case)}\n已登记证据 ${result.evidence.id}。${auto}`
+    }
+    case 'update_evidence': {
+      const result = await updateEvidence({ ...args, id: args.id ?? args.evidenceId })
+      return `${formatLedger(result.case)}\n已更新证据 ${result.evidence.id}。`
+    }
+    case 'update_hypothesis': {
+      const result = await updateHypothesis({
+        label: args.label ?? args.hypothesis, status: args.status, level: args.level, note: args.note,
+      })
+      return `${formatLedger(result.case)}\n已更新候选 ${result.hypothesis.id}。`
+    }
+    case 'add_next_check': {
+      const result = await addNextCheck({ text: args.text })
+      return `${formatLedger(result.case)}\n已登记待验证 ${result.check.id}。`
+    }
+    case 'close': {
+      const closed = await closeCase({ summary: args.summary })
+      return `${formatLedger(closed)}\n\n案件已封存。`}
+    default:
+      throw new LedgerError(`未知 action “${args.action}”。可用：status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / close`)
+  }
+}
+
+async function runQuota(args) {
+  const action = String(args.action ?? 'status').trim().toLowerCase()
+  switch (action) {
+    case 'status':
+      return formatQuotaStatus(await getQuotaStatus())
+    case 'start_image':
+      return formatStartResult(await startImage({ title: args.title }))
+    case 'acquire':
+      return formatAcquireResult(await acquireQuota({
+        service: args.service, units: args.units ?? 1, purpose: args.purpose, imageId: args.imageId,
+      }))
+    case 'approve':
+      return formatApproveResult(await approveQuota({
+        service: args.service, units: args.units ?? 1, note: args.note, imageId: args.imageId,
+      }))
+    default:
+      throw new QuotaError(`未知 action “${args.action}”。可用：status / start_image / acquire / approve`)
+  }
+}
+
+const ledgerTool = makeTool({
+  name: 'tuxun_ledger',
+  description: '图寻模式的证据账本（每张图按天存一个案件）。用 action 记录：open 开案并自动占一个每日图片名额；add_hypothesis 登记候选地点（level 按宏观/中观/微观等尺度）；add_evidence 把图像观察或资料写成带来源、尺度、可靠性的证据（claim 必填，supports / rejects 填候选 id 或标签，可用逗号分隔）；update_evidence / update_hypothesis 修正；add_next_check 登记待验证的工具检查；status 看全部候选-证据-待验证；export 导出 JSON；close 封存。先取证再下结论，不要把猜测写成本地已证实事实。当前是本地文件账本，不等于服务端防篡改审计。',
+  properties: {
+    action: { type: 'string', description: 'status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / close', enum: ['status', 'export', 'open', 'add_hypothesis', 'add_evidence', 'update_evidence', 'update_hypothesis', 'add_next_check', 'close'] },
+    title: { type: 'string', description: 'open：本张图的短标题' },
+    label: { type: 'string', description: '候选标签（add_hypothesis / update_hypothesis / add_evidence 里也可用）' },
+    hypothesis: { type: 'string', description: 'update_hypothesis：候选标签或 id' },
+    level: { type: 'string', description: '候选的地理尺度（如 洲/宏观、国家、省州/中观、城市、街道/微观）' },
+    status: { type: 'string', description: '候选状态：open / supported / uncertain / rejected；update_hypothesis 用', enum: ['open', 'supported', 'uncertain', 'rejected'] },
+    note: { type: 'string', description: '备注' },
+    claim: { type: 'string', description: 'add_evidence：这条证据支持/反对什么命题' },
+    observation: { type: 'string', description: '具体观察或原文事实（不要只写结论）' },
+    scale: { type: 'string', description: '证据的地理尺度：点 / 街道 / 城市 / 省州 / 国家 / 区域 / 全球' },
+    scope: { type: 'string', description: '证据适用范围，例如“仅右舵左行国家”“仅温带”' },
+    context: { type: 'string', description: '拍摄/检索情境（如大白天、移动模式、图像经过裁切）' },
+    reliability: { type: 'string', description: '可靠性：高 / 中 / 低' },
+    supports: { type: 'array', items: { type: 'string' }, description: '这条证据支持的候选（id 或 label 列表；也可用逗号分隔字符串）' },
+    rejects: { type: 'array', items: { type: 'string' }, description: '这条证据反对的候选（id 或 label 列表；也可用逗号分隔字符串）' },
+    source: { type: 'string', description: '来源：知识库 slug/标题、URL，或“图像观察”' },
+    id: { type: 'string', description: 'update_evidence：证据 id（e1、e2…）' },
+    evidenceId: { type: 'string', description: 'update_evidence 的另一个参数名，等同 id' },
+    text: { type: 'string', description: 'add_next_check：接下来要验证的具体事项' },
+    summary: { type: 'string', description: 'close：结论摘要' },
+  },
+  required: ['action'],
+  async execute(args) {
+    try {
+      return await runLedger(args)
+    } catch (err) {
+      if (err instanceof LedgerError || err instanceof QuotaError) return `无法执行：${err.message}`
+      throw err
+    }
+  },
+})
+
+const quotaTool = makeTool({
+  name: 'tuxun_quota',
+  description: '图寻模式的配额闸门。{action:"status"} 查看今天图片任务、各外部数据/搜索服务的本地额度与当前图已用量；{action:"start_image",title} 新开一张图片任务（受每天 10 张图片限制）；{action:"acquire",service,units,purpose} 在实际发外部请求前预占额度（获取失败不退）；{action:"approve",service,units,note} 仅在用户于对话中明确同意超额后登记，note 写用户同意的原话。默认每日 500 次/服务、每图每服务 ≤ 当日额度的 10%（500→50 次）。规则：凡发出会消耗免费 API 额度的外部数据/搜索查询（卫星、街景、路网、地形、以图搜图、联网搜索等），必须先 acquire 且 allowed；被拒时（approval_required/daily_limit_exhausted）停下向用户说明并取得明确同意，不得自行 approve、不得绕过工具直接狂调；同参数结果缓存，不拿重试刷额度。这是本地预算闸门，不是 API 服务端配额或防篡改审计。',
+  properties: {
+    action: { type: 'string', description: 'status / start_image / acquire / approve', enum: ['status', 'start_image', 'acquire', 'approve'] },
+    service: { type: 'string', description: '服务名：satellite / streetview / road / terrain / reverse_image / web_search / other' },
+    units: { type: 'number', description: '本次 acquire 要预占几次额度（正整数，默认 1）；approve 时为额外批准几次' },
+    purpose: { type: 'string', description: '用途（如“核对路口形状”“切卫星切片”）' },
+    title: { type: 'string', description: 'start_image：图片任务的短标题' },
+    note: { type: 'string', description: 'approve 必填：记录用户明确同意超额的哪句原话' },
+    imageId: { type: 'string', description: '可选：指定当前日期已有的图片任务 id' },
+  },
+  required: ['action'],
+  async execute(args) {
+    try {
+      return await runQuota(args)
+    } catch (err) {
+      if (err instanceof LedgerError || err instanceof QuotaError) return `无法执行：${err.message}`
+      throw err
+    }
+  },
+})
+
+export const tools = [searchTool, readTool, catalogTool, ledgerTool, quotaTool]
+
+export function apply(ctx) {
+  for (const tool of tools) {
+    ctx.effect(() => ctx.tools.register(tool), `tuxun-knowledge.${tool.name}`)
+  }
+}
