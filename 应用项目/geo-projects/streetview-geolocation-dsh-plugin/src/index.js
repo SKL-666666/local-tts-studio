@@ -4,6 +4,7 @@
  */
 import { browseCatalog, readArticle, searchKnowledge, SEARCH_MODE_LABELS } from './knowledge.js'
 import { registerTuxunCommands } from './commands.js'
+import { registerConfigRoute } from './config-route.js'
 import {
   LedgerError, addEvidence, addHypothesis, addNextCheck, closeCase, formatLedger,
   getLedger, openCase, updateEvidence, updateHypothesis,
@@ -324,7 +325,14 @@ const quotaTool = makeTool({
 
 export const tools = [searchTool, readTool, catalogTool, ledgerTool, quotaTool]
 
-export function apply(ctx) {
+export function apply(ctx, config = {}) {
+  // bundle 中的常驻 UI 桥接实例只提供参数面板的 Host 路由；
+  // 5 个工具和 /tuxun 仍只属于「图寻模式」预设内的实例，不污染其他模式。
+  if (config?.uiOnly === true) {
+    if (typeof ctx.inject === 'function') ctx.inject(['webServer'], webCtx => registerConfigRoute(webCtx))
+    else if (ctx.webServer) registerConfigRoute(ctx)
+    return
+  }
   for (const tool of tools) {
     ctx.effect(() => ctx.tools.register(tool), `tuxun-knowledge.${tool.name}`)
   }

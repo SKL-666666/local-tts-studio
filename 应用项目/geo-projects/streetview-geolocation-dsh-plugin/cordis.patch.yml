@@ -1,5 +1,10 @@
-# DSH bundle patch：只声明一个「图寻模式」agent preset；不向其他模式全局注入工具。
+# DSH bundle patch：声明一个「图寻模式」agent preset；另在根作用域常驻一个
+# 只提供「图寻参数」面板 Host 路由的桥接实例（uiOnly，不暴露工具/命令）。
 - insert:
+    - id: tool-tuxun-ui
+      name: dsh-tuxun-knowledge
+      config:
+        uiOnly: true
     - id: preset-tuxun
       name: '@deepseek-ai/dsh-agent-preset'
       config:

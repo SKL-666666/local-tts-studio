@@ -1,22 +1,23 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.3.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.4.0`。它提供：
 
 1. **「图寻模式」Agent 预设**：只做街景定位分析的提示词，不写代码、不跑工程任务；先观察、先大后小、查知识库、记录证据、诚实表达把握度。
 2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
 3. **证据账本**：把候选地点、支持/反对证据、可靠度、适用范围、待验证清单落在本地，不靠上下文记忆。
 4. **配额闸门**：按「每日图片任务 + 每图每服务 1/10 当日免费额度」预占外部查询次数；超额必须停下经用户明确同意。
 5. **`/tuxun` 内置速查指令**：交互式 DSH/触手界面的斜杠命令菜单里直接查本地知识库、读某篇原文、看目录或状态；不经过模型、不花 token。完整街景分析仍走「图寻模式」。
+6. **左侧栏「图寻参数」快捷面板**：全局左侧栏直接点开，不必进插件页找配置；在界面里调整每日图片数、时间时区、每图每服务额度比例、各搜索服务每日上限和备注，刷新查看今日用量与当前图片配额，保存即原子写回本地策略文件。
 
 > 目录：`streetview-geolocation-dsh-plugin`（街景地理定位 DSH 插件版）  
 > 姊妹项目：`../streetview-geolocation-model`（街景地理定位 Model 版）
 
 ## 当前状态
 
-- 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后重启 DSH 桌面端让 0.3.0 的多模式检索、提示词与 `/tuxun` 命令生效。**
-- 插件只声明预设，不向其他模式全局注入工具；工具只在「图寻模式」的 Agent 组合里出现。
-- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、五个工具与 `/tuxun` 命令的注册和调用、证据账本、配额闸门和落盘文件。
-- 尚未在本次改动后重启真实客户端做端到端对话验收（见「已知边界」）。
+- 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后重启 DSH 桌面端让 0.4.0 的侧栏参数面板、多模式检索、提示词与 `/tuxun` 命令生效。** 升级到 0.4.0 后已通过插件管理器触发重载提示，需要重启一次；旧进程尚未载入新路由。
+- 插件只声明预设，不向其他模式全局注入工具；工具只在「图寻模式」的 Agent 组合里出现。参数面板是独立的根级 UI 行 `tool-tuxun-ui`（`config.uiOnly: true`），只注册同源配置路由，不注册工具或命令；预设内的同名插件行才注册工具和 `/tuxun`。
+- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、五个工具与 `/tuxun` 命令的注册和调用、证据账本、配额闸门和落盘文件；另含客户端模块加载与两个槽位注册的冒烟验证，以及参数校验/原子保存/配置 GET、POST、拒绝非法值与 405 的临时路由自检。
+- 尚未在当前已运行的桌面端做侧栏点击、保存后下一轮生效的端到端验收（需要重启 DSH，见「已知边界」）。
 
 ## 怎么用
 
@@ -32,6 +33,15 @@
    - 调外部数据/搜索 API 前先用 `tuxun_quota acquire` 预占，超出单图额度先征求你同意。
 
 **提示**：只在新建会话时选择模式；已有会话的预设组合在开始后不可切换。若列表或新工具暂时没显示，刷新客户端或重启 DSH 桌面端。
+
+### 从左侧栏直接调参数
+
+重启 DSH 后，全局左侧栏会出现 **「图寻参数」**（带指南针图标），任何模式下都能看到；点击后面板在主区域打开，页面会从 `GET /plugins/dsh-tuxun-knowledge/config` 读取当前策略和今日状态：
+
+- 可改：每日图片任务上限、时区（IANA，如 `Asia/Shanghai`）、每图每服务额度比例（界面填百分比，如 `10` 表示 10%）、各服务的每日上限（如 `satellite`、`streetview`、`web_search`），以及备注。
+- 「保存并立即生效」会把表单校验为数字后 `POST` 到同一路由；Host 端再次校验并原子替换 `data/quota-policy.json`，非法值返回 400 且不覆盖旧文件。保存只改本地预算策略，不改任何服务商的真实额度。
+- 页面同时显示：今日图片任务及上限、当前图片标题/编号、各服务今日已用/上限、每图上限和当前图片的额外批准量。「刷新」重新取状态，「恢复为已保存值」放弃未保存编辑。
+- 面板由 `client.js` 通过 DSH 的 `sidebar.panellist` 与 `main` 槽位注册，`config-route.js` 由 Host 通过 `webServer.register` 注册同源路由，鉴权沿用 DSH 会话。如果重启后仍看不到入口，先刷新客户端，再检查插件管理里 `dsh-tuxun-knowledge` 是否为 0.4.0、enabled，并确认已完全退出再启动 DSH（包括托盘进程）。
 
 ### 不选模式也能秒查：`/tuxun`
 
@@ -133,17 +143,19 @@ dsh plugin --profile desktop add "link:C:/Users/yifen/Desktop/project/应用项�
 node scripts/selftest.mjs
 ```
 
-预期 `ok: true`，当前基线：`docs: 262`、`readable: 253`、`unavailable: 9`、五个工具、`commands: ["tuxun"]`、`searchChecks {modes:["smart","all","phrase","regex","title"], fuzzyQuality:"strong", weakFallback:true}`、`quotaChecks {perImageBase:50, approvedExtra:1, dailyUsed:51, dailyLimit:500, imageLimit:10}`、`ledgerChecks {hypotheses:4, evidence:2}`。自检使用独立临时状态目录并在结束后删除。
+预期 `ok: true`，当前基线：`docs: 262`、`readable: 253`、`unavailable: 9`、五个工具、`commands: ["tuxun"]`、`searchChecks {modes:["smart","all","phrase","regex","title"], fuzzyQuality:"strong", weakFallback:true}`、`quotaChecks {perImageBase:50, approvedExtra:1, dailyUsed:51, dailyLimit:500, imageLimit:10}`、`ledgerChecks {hypotheses:4, evidence:2}`、`panelChecks {saved:12, routeGet:200, routePost:200, routeRefused:400}`。自检使用独立临时状态目录和临时策略文件并在结束后删除；真正运行仍读写 `data/`。
 
 ### 目录结构
 
 ```text
 src/index.js        工具定义与注册（5 个工具）、结果排版（含检索强度/外搜建议）
+src/config-route.js Host 端同源配置 GET/POST 路由（只在 uiOnly 根行启用）
 src/knowledge.js    5 种检索模式、质量评估、别名扩展、文章读取、目录浏览
 src/commands.js     `/tuxun` 斜杠命令（速查/读文/目录/状态）
 src/ledger.js       证据账本（本地文件）
-src/quota.js        配额闸门（本地文件）
+src/quota.js        配额闸门（本地文件），含策略读取、校验与原子保存
 src/storage.js      状态路径、原子写入、按文件串行
+client.js           手写浏览器模块（无构建）：左侧栏「图寻参数」入口与配置页
 data/catalog.json   语雀完整目录树
 data/knowledge.json 同步下的文档正文与元数据
 data/doc-availability.json  9 篇不可读文档的原因
@@ -163,4 +175,6 @@ docs/               前期研究方案与设计文档
 - `total` 是候选篇数（命中查询任一词即计入），不是精确相关度；模糊别名只覆盖预置同义说法，没命中的长句可拆成短词。检索强度是按命中位置与词项权重算的启发式标签，不是模型置信度。
 - `regex` 只做本地正则扫描（上限 160 字符、逐篇最多计数 50 次），复杂正则可能较慢；`phrase` 是规范化后的连续子串，不跨标点/换行。`all` 对无空格长句较严格，建议用空格分隔关键词。
 - `/tuxun` 依赖界面组合了 `commands` 注册表；是否显示在手机/触手菜单由此决定。命令不能被模型调用（它是面向用户的斜杠命令），离线自检只验证了注册和 handler，未做真实 UI 点击验收。
-- 目录日期：2026-12-18；知识库/多模式检索/`/tuxun` 升级、账本与闸门实现：2026-12-19。
+- 参数面板的离线冒烟验证只能证明模块封装、槽位注册名/ID、路由校验和临时文件读写；不能替代重启后的真实 UI 验收。Host 新路由返回 404 说明当前运行进程仍是旧版，不是参数文件错误。
+- 参数面板没有新增独立管理员权限：能打开该 DSH 会话并访问其同源 API 的人即可改配额策略；不要把 DSH 端口暴露给不可信网络。修改每日上限只影响本工具后续 `tuxun_quota` 的判断，不冻结已经发生的调用。
+- 目录日期：2026-12-18；知识库/多模式检索/`/tuxun` 升级、账本与闸门实现：2026-12-19；侧栏参数面板与配置路由：2026-12-19。

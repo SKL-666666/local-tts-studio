@@ -9,13 +9,16 @@
  *
  * 插件自己接入的外部请求必须先 await acquireQuota(...)，allowed=false 时不发请求。
  */
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dayKey, nowIso, withState } from './storage.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const POLICY_FILE = path.resolve(HERE, '..', 'data', 'quota-policy.json')
+export const POLICY_FILE = path.resolve(HERE, '..', 'data', 'quota-policy.json')
+export function policyFilePath() {
+  return String(process.env.DSH_TUXUN_POLICY_FILE || '').trim() || POLICY_FILE
+}
 const FILE = 'quota.json'
 const INITIAL = {
   version: 1,
@@ -30,26 +33,74 @@ const INITIAL = {
 
 export class QuotaError extends Error {}
 
-async function loadPolicy() {
-  let raw
+/** 读取并解析配额策略原文（不校验）。 */
+export async function readPolicyDocument() {
+  const file = policyFilePath()
   try {
-    raw = JSON.parse(await readFile(POLICY_FILE, 'utf8'))
+    const raw = JSON.parse(await readFile(file, 'utf8'))
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('顶层必须是 JSON 对象')
+    return raw
   } catch (err) {
-    throw new QuotaError(`无法读取配额策略 ${POLICY_FILE}：${err?.message ?? err}`)
+    throw new QuotaError(`无法读取配额策略 ${file}：${err?.message ?? err}`)
   }
-  const tz = String(raw.timezone || 'Asia/Shanghai')
-  const dailyImageLimit = Math.trunc(Number(raw.dailyImageLimit))
+}
+
+/** 校验并归一化配额策略；供加载、保存和自检共用。 */
+export function validatePolicyDocument(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new QuotaError('quota-policy.json：顶层必须是 JSON 对象')
+  const tz = String(raw.timezone ?? 'Asia/Shanghai').trim() || 'Asia/Shanghai'
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz }).format(new Date())
+  } catch {
+    throw new QuotaError(`quota-policy.json：timezone “${tz}” 不是有效的 IANA 时区`)
+  }
+  const dailyImageLimit = Number(raw.dailyImageLimit)
   const fraction = Number(raw.perImageFraction)
-  if (!(dailyImageLimit >= 1)) throw new QuotaError('quota-policy.json：dailyImageLimit 必须为正整数')
+  if (!Number.isInteger(dailyImageLimit) || dailyImageLimit < 1 || dailyImageLimit > 10000) throw new QuotaError('quota-policy.json：dailyImageLimit 必须是 1–10000 的整数')
   if (!(fraction > 0 && fraction <= 1)) throw new QuotaError('quota-policy.json：perImageFraction 必须在 (0, 1]')
+  if (!raw.services || typeof raw.services !== 'object' || Array.isArray(raw.services)) throw new QuotaError('quota-policy.json：services 必须为对象')
   const services = {}
-  for (const [key, value] of Object.entries(raw.services ?? {})) {
-    const dailyLimit = Math.trunc(Number(value?.dailyLimit))
-    if (!(dailyLimit >= 1)) throw new QuotaError(`quota-policy.json：服务 ${key} 的 dailyLimit 必须为正整数`)
-    services[key] = { ...value, dailyLimit }
+  for (const [rawKey, value] of Object.entries(raw.services)) {
+    const key = String(rawKey).trim().toLowerCase()
+    if (!/^[a-z][a-z0-9_]{0,31}$/.test(key)) throw new QuotaError(`quota-policy.json：服务名 “${rawKey}” 只能用 a-z、数字、下划线，且以字母开头`)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new QuotaError(`quota-policy.json：服务 ${key} 必须是对象`)
+    const dailyLimit = Number(value.dailyLimit)
+    if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 100000000) throw new QuotaError(`quota-policy.json：服务 ${key} 的 dailyLimit 必须是 1–100000000 的整数`)
+    const label = String(value.label ?? key).trim() || key
+    const unit = String(value.unit ?? '次').trim() || '次'
+    if (label.length > 60 || unit.length > 20) throw new QuotaError(`quota-policy.json：服务 ${key} 的 label/unit 过长`)
+    services[key] = { ...value, label, unit, dailyLimit }
   }
   if (!Object.keys(services).length) throw new QuotaError('quota-policy.json：没有配置任何服务')
-  return { timezone: tz, dailyImageLimit, fraction, services, note: String(raw.note ?? '') }
+  const note = String(raw.note ?? '')
+  if (note.length > 2000) throw new QuotaError('quota-policy.json：note 不能超过 2000 字')
+  return { timezone: tz, dailyImageLimit, fraction, services, note }
+}
+
+/**
+ * 校验后原子写回配额策略。其它未知保留字段原样保存；失败不覆盖原文件。
+ * 每次调用都重新读文件，因此保存后下一次工具调用立即使用新参数。
+ */
+export async function savePolicyDocument(raw) {
+  const policy = validatePolicyDocument(raw)
+  const normalized = {
+    ...raw,
+    timezone: policy.timezone,
+    dailyImageLimit: policy.dailyImageLimit,
+    perImageFraction: policy.fraction,
+    note: policy.note,
+    services: policy.services,
+  }
+  const full = policyFilePath()
+  const temp = `${full}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
+  await mkdir(path.dirname(full), { recursive: true })
+  await writeFile(temp, JSON.stringify(normalized, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })
+  await rename(temp, full)
+  return normalized
+}
+
+async function loadPolicy() {
+  return validatePolicyDocument(await readPolicyDocument())
 }
 
 function ensureDay(state, day) {

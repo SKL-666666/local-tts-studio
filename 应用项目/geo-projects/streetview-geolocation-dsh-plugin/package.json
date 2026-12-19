@@ -1,15 +1,17 @@
 {
   "name": "dsh-tuxun-knowledge",
-  "version": "0.3.0",
-  "description": "图寻模式：多模式检索的《图寻文档》知识库、/tuxun 斜杠速查、证据账本与配额闸门，以及街景定位 Agent 预设",
+  "version": "0.4.0",
+  "description": "图寻模式：多模式检索的《图寻文档》知识库、/tuxun 斜杠速查、证据账本与配额闸门、侧栏参数面板，以及街景定位 Agent 预设",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
     ".": "./src/index.js",
+    "./client": "./client.js",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "files": [
+    "client.js",
     "src",
     "data",
     "scripts/sync-yuque.mjs",
@@ -20,6 +22,10 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": []
     }
   },
   "engines": {

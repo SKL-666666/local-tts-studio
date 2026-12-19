@@ -8,8 +8,11 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import { browseCatalog, openKnowledge, readArticle, searchKnowledge } from '../src/knowledge.js'
+import { CONFIG_PATH, registerConfigRoute } from '../src/config-route.js'
 import * as plugin from '../src/index.js'
+import { QuotaError, readPolicyDocument, savePolicyDocument, validatePolicyDocument } from '../src/quota.js'
 import { stateDir } from '../src/storage.js'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -20,6 +23,11 @@ try {
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
   assert.equal(pkg.name, 'dsh-tuxun-knowledge')
   assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml')
+  assert.equal(pkg.exports['./client'], './client.js')
+  assert.equal(pkg.dsh?.client?.platform, 'web')
+  assert.ok(pkg.files.includes('client.js'))
+  const patch = await readFile(path.join(root, 'cordis.patch.yml'), 'utf8')
+  assert.match(patch, /tool-tuxun-ui[\s\S]*?uiOnly: true/)
   assert.equal(plugin.name, 'dsh-tuxun-knowledge')
   assert.deepEqual(plugin.inject, ['tools'])
   const expectedTools = ['tuxun_kb_search', 'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_ledger', 'tuxun_quota']
@@ -234,6 +242,63 @@ try {
   assert.equal(ledgerDisk.cases[0].status, 'closed')
   assert.equal(ledgerDisk.cases[0].summary, '自检结束：仅验证结构，不代表真实定位。')
 
+  // ---- 参数面板：校验、原子保存、Host GET/POST 路由（全部在临时策略文件上） ----
+  const originalPolicy = JSON.parse(await readFile(path.join(root, 'data', 'quota-policy.json'), 'utf8'))
+  process.env.DSH_TUXUN_POLICY_FILE = path.join(tempState, 'quota-policy.json')
+  assert.equal(validatePolicyDocument(originalPolicy).dailyImageLimit, 10)
+  assert.throws(() => validatePolicyDocument({ ...originalPolicy, dailyImageLimit: 0 }), QuotaError)
+  assert.throws(() => validatePolicyDocument({ ...originalPolicy, timezone: 'Not/A_Zone' }), /IANA 时区/)
+  assert.throws(() => validatePolicyDocument({ ...originalPolicy, services: { 'bad name': { dailyLimit: 1 } } }), /服务名/)
+  assert.throws(() => validatePolicyDocument({ ...originalPolicy, services: { satellite: { dailyLimit: 0 } } }), /dailyLimit/)
+  assert.throws(() => validatePolicyDocument({ ...originalPolicy, perImageFraction: 1.5 }), /perImageFraction/)
+  const savedPolicy = await savePolicyDocument({
+    ...originalPolicy, dailyImageLimit: 11, perImageFraction: 0.2, note: '面板自检',
+  })
+  assert.equal(savedPolicy.dailyImageLimit, 11)
+  assert.equal((await readPolicyDocument()).note, '面板自检')
+  await assert.rejects(savePolicyDocument({ ...originalPolicy, dailyImageLimit: 0 }), QuotaError)
+  assert.equal((await readPolicyDocument()).dailyImageLimit, 11, '非法保存不能覆盖旧策略')
+
+  let configHandler
+  let routePath
+  const disposeConfigRoute = registerConfigRoute({
+    webServer: { register(route) { configHandler = route.handler; routePath = route.path; return () => {} } },
+  })
+  assert.equal(routePath, CONFIG_PATH)
+  assert.equal(typeof disposeConfigRoute, 'function')
+  async function callRoute(method, body) {
+    return await new Promise((resolve, reject) => {
+      const req = body === undefined
+        ? { method }
+        : Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method })
+      const res = {
+        status: 0, headers: {},
+        setHeader(name, value) { this.headers[String(name).toLowerCase()] = value },
+        writeHead(status, headers) { this.status = status; this.headers = headers },
+        end(chunk) { resolve({ status: this.status, json: JSON.parse(String(chunk)) }) },
+      }
+      Promise.resolve(configHandler(req, res)).catch(reject)
+    })
+  }
+  const got = await callRoute('GET')
+  assert.equal(got.status, 200)
+  assert.equal(got.json.ok, true)
+  assert.equal(got.json.policy.dailyImageLimit, 11)
+  assert.equal(got.json.status.services.satellite.dailyLimit, 500)
+  const posted = await callRoute('POST', { ...got.json.policy, dailyImageLimit: 12, perImageFraction: 0.1, timezone: 'Asia/Tokyo' })
+  assert.equal(posted.status, 200)
+  assert.equal(posted.json.policy.dailyImageLimit, 12)
+  assert.equal(posted.json.policy.timezone, 'Asia/Tokyo')
+  assert.equal((await readPolicyDocument()).dailyImageLimit, 12)
+  const refused = await callRoute('POST', { ...got.json.policy, perImageFraction: 0 })
+  assert.equal(refused.status, 400)
+  assert.equal(refused.json.ok, false)
+  assert.equal((await readPolicyDocument()).dailyImageLimit, 12)
+  const methodNotAllowed = await callRoute('DELETE')
+  assert.equal(methodNotAllowed.status, 405)
+  disposeConfigRoute()
+  delete process.env.DSH_TUXUN_POLICY_FILE
+
   console.log(JSON.stringify({
     ok: true,
     docs: kb.docs.length,
@@ -249,6 +314,7 @@ try {
     },
     quotaChecks: { perImageBase: 50, approvedExtra: 1, dailyUsed: 51, dailyLimit: 500, imageLimit: 10 },
     ledgerChecks: { hypotheses: exported.hypotheses.length, evidence: exported.evidence.length },
+    panelChecks: { saved: 12, routeGet: got.status, routePost: posted.status, routeRefused: refused.status },
   }))
 } finally {
   await rm(tempState, { recursive: true, force: true })
