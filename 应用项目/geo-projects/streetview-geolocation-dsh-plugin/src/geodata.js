@@ -21,6 +21,7 @@ const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation'
 const SATELLITE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export'
 const TOMTOM_SATELLITE_TILE = 'https://api.tomtom.com/maps/orbis/display/satellite/tile'
 const BAIDU_PANORAMA_URL = 'https://api.map.baidu.com/panorama/v2'
+const OPENTOPO_DEM_URL = 'https://portal.opentopography.org/API/globaldem'
 const USER_AGENT = 'dsh-tuxun-plugin/0.6 (geolocation research; contact: local user)'
 const ATTR_SOURCE = '包含 © OpenStreetMap 贡献者，ODbL'
 let artifactSeq = 0
@@ -103,6 +104,69 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
 
 function cleanText(value, max = 180) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+}
+
+/** 解析 ESRI ASCII Grid（OpenTopography globaldem 的 AAIGrid 输出）。 */
+function parseAaiGrid(text) {
+  const lines = String(text ?? '').split(/\r?\n/)
+  const header = {}
+  let index = 0
+  while (index < lines.length) {
+    const match = lines[index].trim().match(/^(ncols|nrows|xllcorner|xllcenter|yllcorner|yllcenter|cellsize|nodata_value)\s+([-+0-9.eE]+)$/i)
+    if (!match) break
+    header[match[1].toLowerCase()] = Number(match[2])
+    index++
+  }
+  const ncols = Math.trunc(header.ncols)
+  const nrows = Math.trunc(header.nrows)
+  const cellsize = header.cellsize
+  const xll = Number.isFinite(header.xllcorner) ? header.xllcorner : header.xllcenter - cellsize / 2
+  const yll = Number.isFinite(header.yllcorner) ? header.yllcorner : header.yllcenter - cellsize / 2
+  if (!(ncols > 0 && nrows > 0 && ncols * nrows <= 4_000_000 && cellsize > 0 && Number.isFinite(xll) && Number.isFinite(yll))) {
+    throw new GeoError('OpenTopography 返回的 ASCII Grid 头无效或范围过大')
+  }
+  const values = []
+  for (const line of lines.slice(index)) {
+    for (const token of line.trim().split(/\s+/)) {
+      if (!token) continue
+      const value = Number(token)
+      if (!Number.isFinite(value)) throw new GeoError('OpenTopography ASCII Grid 含非数字高程')
+      values.push(value)
+    }
+  }
+  if (values.length < ncols * nrows) throw new GeoError(`OpenTopography ASCII Grid 高程数量不足（${values.length}/${ncols * nrows}）`)
+  return { ncols, nrows, cellsize, xll, yll, nodata: Number.isFinite(header.nodata_value) ? header.nodata_value : -9999, values }
+}
+
+function formatTerrain({ values, pts, p, n, heading, sourceLine, channel }) {
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const minIndex = values.indexOf(min)
+  const maxIndex = values.indexOf(max)
+  const lines = [
+    heading,
+    `中心：${round(p.latitude, 6)}, ${round(p.longitude, 6)}；采样范围：中心 ±${p.radiusM} m；${n}×${n} 网格（步长约 ${n > 1 ? Math.round(2 * p.radiusM / (n - 1)) : 0} m）`,
+    ...(n === 1
+      ? [`中心附近高程：${values[0]} m`]
+      : [
+          '高程矩阵（单位为米；每行从北到南，每行内从西到东）：',
+          ...Array.from({ length: n }, (_, row) => `${row === 0 ? '北' : row === n - 1 ? '南' : ' '} ${values.slice(row * n, row * n + n).map(v => String(v).padStart(6)).join(' ')}`),
+          `最低 ${min} m（约 ${round(pts[minIndex].lat, 5)}, ${round(pts[minIndex].lon, 5)}）；最高 ${max} m（约 ${round(pts[maxIndex].lat, 5)}, ${round(pts[maxIndex].lon, 5)}）；范围内高差约 ${Math.round(max - min)} m。`,
+        ]),
+  ]
+  if (n >= 3) {
+    const mid = Math.floor(n / 2)
+    const stepM = 2 * p.radiusM / (n - 1)
+    const at = (row, col) => values[row * n + col]
+    const dzdx = (at(mid, mid + 1) - at(mid, mid - 1)) / (2 * stepM) * 100
+    const dzdy = (at(mid - 1, mid) - at(mid + 1, mid)) / (2 * stepM) * 100
+    const slopePct = Math.hypot(dzdx, dzdy)
+    const aspect = (Math.atan2(dzdx, dzdy) * 180 / Math.PI + 360) % 360
+    lines.push(`中心处近似坡度约 ${slopePct.toFixed(1)}%（东向升 ${dzdx >= 0 ? '+' : ''}${dzdx.toFixed(1)}%、北向升 ${dzdy >= 0 ? '+' : ''}${dzdy.toFixed(1)}%）；上坡方向约 ${Math.round(aspect)}°（自正北顺时针）。只按低分辨率格网有限差分，只能作山势/谷地辅助。`)
+  }
+  if (channel) lines.push(channel)
+  lines.push(sourceLine)
+  return lines.join('\n')
 }
 
 async function saveImage(prefix, buffer, contentType) {
@@ -344,7 +408,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     })
   }
 
-  const terrain = schema('tuxun_terrain', '查询坐标周围的局地高程（地形）。一次请求取中心及周边 N×N 均匀网格的近似海拔；输出高程矩阵、高差、极值位置和中心近似坡度/坡向。内部自动登记 1 次 terrain 配额，直接调用即可。数据源是免费全球 90 米级格网，只能辅助判断山地/平原/谷地/坡度，不能测建筑高度或当测绘；步长 N=3（默认）或更大一点更快看趋势。', {
+  const terrain = schema('tuxun_terrain', '查询坐标周围的局地高程（地形）。一次请求取中心及周边 N×N 均匀网格的近似海拔；输出高程矩阵、高差、极值位置和中心近似坡度/坡向。自动通道：配置了 OpenTopography API Key 且半径 ≤10000m 时优先用 OpenTopography COP30（Copernicus GLO-30 30 米 DSM，AAIGrid），失败或配额未放行自动回退 Open-Meteo 90 米免 Key；未填 Key 或更大范围直接用免 Key。内部按实际通道自动登记 1 次 terrain_key 或 terrain 配额，模型直接调用即可。仅辅助判断山地/平原/谷地/坡度，不能测建筑高度或当测绘；步长 N=3（默认）。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     radiusM: { type: 'number', description: '采样半幅（米），100–50000，默认 800' },
     steps: { type: 'number', description: '每边点数 1–7，默认 3（3×3=9 点；7×7=49 点）' },
@@ -361,54 +425,79 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
       if (err instanceof GeoError) return decorate(`无法执行：${err.message}`)
       throw err
     }
-    return external({
-      service: 'terrain', purpose: `地形高程 ${round(p.latitude, 4)},${round(p.longitude, 4)} 范围±${p.radiusM}m`, decorate, acquire, fetchImpl,
-      fn: async () => {
-        const n = p.steps
-        const pts = []
-        for (let row = 0; row < n; row++) {
-          const north = n === 1 ? 0 : p.radiusM - (2 * p.radiusM * row) / (n - 1)
-          for (let col = 0; col < n; col++) {
-            const east = n === 1 ? 0 : -p.radiusM + (2 * p.radiusM * col) / (n - 1)
-            const lat = p.latitude + north / 111320
-            const lon = p.longitude + east / (111320 * Math.max(0.01, Math.cos(p.latitude * Math.PI / 180)))
-            pts.push({ lat: Math.max(-90, Math.min(90, lat)), lon, north, east })
-          }
-        }
-        const url = new URL(ELEVATION_URL)
-        url.searchParams.set('latitude', pts.map(x => x.lat.toFixed(6)).join(','))
-        url.searchParams.set('longitude', pts.map(x => x.lon.toFixed(6)).join(','))
-        const data = await jsonFrom(await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }, fetchImpl, 20000))
-        const values = Array.isArray(data?.elevation) ? data.elevation.map(Number) : []
-        if (values.length !== pts.length || values.some(v => !Number.isFinite(v))) throw new GeoError('高程接口返回的点数不匹配或含无效值')
-        const min = Math.min(...values)
-        const max = Math.max(...values)
-        const minIndex = values.indexOf(min)
-        const maxIndex = values.indexOf(max)
-        const lines = [
-          `地形高程查询（Open-Meteo Elevation；约 90 米全球格网，辅助判断地势，不是测绘数据）`,
-          `中心：${round(p.latitude, 6)}, ${round(p.longitude, 6)}；采样范围：中心 ±${p.radiusM} m；${n}×${n} 网格（步长约 ${n > 1 ? Math.round(2 * p.radiusM / (n - 1)) : 0} m）`,
-          ...(n === 1
-            ? [`中心附近高程：${values[0]} m`]
-            : [
-                `高程矩阵（单位为米；每行从北到南，每行内从西到东）：`,
-                ...Array.from({ length: n }, (_, row) => `${row === 0 ? '北' : row === n - 1 ? '南' : ' '} ${values.slice(row * n, row * n + n).map(v => String(v).padStart(6)).join(' ')}`),
-                `最低 ${min} m（约 ${round(pts[minIndex].lat, 5)}, ${round(pts[minIndex].lon, 5)}）；最高 ${max} m（约 ${round(pts[maxIndex].lat, 5)}, ${round(pts[maxIndex].lon, 5)}）；范围内高差约 ${Math.round(max - min)} m。`,
-              ]),
-        ]
-        if (n >= 3) {
-          const mid = Math.floor(n / 2)
-          const stepM = 2 * p.radiusM / (n - 1)
-          const at = (row, col) => values[row * n + col]
-          const dzdx = (at(mid, mid + 1) - at(mid, mid - 1)) / (2 * stepM) * 100
-          const dzdy = (at(mid - 1, mid) - at(mid + 1, mid)) / (2 * stepM) * 100
-          const slopePct = Math.hypot(dzdx, dzdy)
-          const aspect = (Math.atan2(dzdx, dzdy) * 180 / Math.PI + 360) % 360
-          lines.push(`中心处近似坡度约 ${slopePct.toFixed(1)}%（东向升 ${dzdx >= 0 ? '+' : ''}${dzdx.toFixed(1)}%、北向升 ${dzdy >= 0 ? '+' : ''}${dzdy.toFixed(1)}%）；上坡方向约 ${Math.round(aspect)}°（自正北顺时针）。只按低分辨率格网有限差分，只能作山势/谷地辅助。`)
-        }
-        lines.push('来源：Open-Meteo Elevation API（Copernicus DEM 系列免费公开格网）；城市内多为平地，无法判断楼房高度或山在视野哪一侧，需结合卫星图/街景阴影。')
-        return lines.join('\n')
-      },
+    let keys
+    try { keys = await readKeys() } catch (err) { return decorate(`无法执行：${err?.message ?? err}`) }
+    const n = p.steps
+    const pts = []
+    for (let row = 0; row < n; row++) {
+      const north = n === 1 ? 0 : p.radiusM - (2 * p.radiusM * row) / (n - 1)
+      for (let col = 0; col < n; col++) {
+        const east = n === 1 ? 0 : -p.radiusM + (2 * p.radiusM * col) / (n - 1)
+        const lat = p.latitude + north / 111320
+        const lon = p.longitude + east / (111320 * Math.max(0.01, Math.cos(p.latitude * Math.PI / 180)))
+        pts.push({ lat: Math.max(-90, Math.min(90, lat)), lon, north, east })
+      }
+    }
+    async function openMeteoRun() {
+      const url = new URL(ELEVATION_URL)
+      url.searchParams.set('latitude', pts.map(x => x.lat.toFixed(6)).join(','))
+      url.searchParams.set('longitude', pts.map(x => x.lon.toFixed(6)).join(','))
+      const data = await jsonFrom(await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }, fetchImpl, 20000))
+      const values = Array.isArray(data?.elevation) ? data.elevation.map(Number) : []
+      if (values.length !== pts.length || values.some(v => !Number.isFinite(v))) throw new GeoError('高程接口返回的点数不匹配或含无效值')
+      return formatTerrain({
+        values, pts, p, n,
+        heading: '地形高程查询（Open-Meteo Elevation；约 90 米全球格网，辅助判断地势，不是测绘数据）',
+        channel: '通道：Open-Meteo Elevation（免 Key 备选）。',
+        sourceLine: '来源：Open-Meteo Elevation API（Copernicus DEM 系列免费公开格网）；城市内多为平地，无法判断楼房高度或山在视野哪一侧，需结合卫星图/街景阴影。',
+      })
+    }
+    async function openTopographyRun(key) {
+      const halfLat = p.radiusM / 111320
+      const halfLon = p.radiusM / (111320 * Math.max(0.01, Math.cos(p.latitude * Math.PI / 180)))
+      const west = Math.max(-180, p.longitude - halfLon)
+      const east = Math.min(180, p.longitude + halfLon)
+      const south = Math.max(-90, p.latitude - halfLat)
+      const north = Math.min(90, p.latitude + halfLat)
+      const url = new URL(OPENTOPO_DEM_URL)
+      url.searchParams.set('demtype', 'COP30')
+      url.searchParams.set('west', west.toFixed(6))
+      url.searchParams.set('south', south.toFixed(6))
+      url.searchParams.set('east', east.toFixed(6))
+      url.searchParams.set('north', north.toFixed(6))
+      url.searchParams.set('outputFormat', 'AAIGrid')
+      url.searchParams.set('API_Key', key)
+      const response = await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'text/plain,application/octet-stream' } }, fetchImpl, 45000)
+      let text = ''
+      try { text = await response.text() } catch {}
+      if (!response.ok) {
+        const short = text.replace(/\s+/g, ' ').trim().slice(0, 120)
+        throw new GeoError(`OpenTopography HTTP ${response.status}${short ? `：${short}` : ''}`)
+      }
+      const grid = parseAaiGrid(text)
+      const top = grid.yll + grid.nrows * grid.cellsize
+      const values = pts.map(pt => {
+        const col = Math.max(0, Math.min(grid.ncols - 1, Math.floor((pt.lon - grid.xll) / grid.cellsize)))
+        const row = Math.max(0, Math.min(grid.nrows - 1, Math.floor((top - pt.lat) / grid.cellsize)))
+        const value = grid.values[row * grid.ncols + col]
+        if (!Number.isFinite(value) || Math.abs(value - grid.nodata) < 1e-6) throw new GeoError('OpenTopography 返回窗口含 NODATA 或无效高程')
+        return value
+      })
+      return formatTerrain({
+        values, pts, p, n,
+        heading: '地形高程查询（OpenTopography · COP30 / Copernicus GLO-30；约 30 米 DSM，辅助判断地势，不是测绘数据）',
+        channel: '通道：OpenTopography Global DEM（Key 主源；返回窗口内按最近格点取值）。',
+        sourceLine: '来源：OpenTopography Global DEM API，demtype=COP30（Copernicus GLO-30 DSM，30 米；含地表建筑/树冠）；Key 只在本次服务器请求中使用，不写入结果。',
+      })
+    }
+    const providers = []
+    if (keys.openTopoKey && p.radiusM <= 10000) {
+      providers.push({ keyed: true, label: 'OpenTopography COP30（Key 主源）', run: () => openTopographyRun(keys.openTopoKey) })
+    }
+    providers.push({ keyed: false, label: 'Open-Meteo Elevation（免 Key 备选）', run: openMeteoRun })
+    return routedExternal({
+      service: 'terrain', keyService: 'terrain_key',
+      purpose: `地形高程 ${round(p.latitude, 4)},${round(p.longitude, 4)} 范围±${p.radiusM}m`, decorate, acquire, providers,
     })
   }
 

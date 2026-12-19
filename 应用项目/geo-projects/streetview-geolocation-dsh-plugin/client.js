@@ -21,14 +21,26 @@ window.__ModuleLoader__.load({
       {
         name: 'baiduAk', label: '百度全景 AK（中国区街景主源）',
         hint: '须为浏览器/移动端类型 AK；坐标在中国大陆范围时优先用百度全景，失败或额度未放行自动回退 KartaView 免 Key。',
+        url: 'https://lbsyun.baidu.com/apiconsole/key',
+        urlLabel: '百度地图开放平台 · 应用 → 浏览器端 AK',
       },
       {
         name: 'kartaviewToken', label: 'KartaView Access Token（全球街景主源）',
         hint: '免费账号的认证 Token；填了以后 KartaView 请求优先带认证头，失败/额度未放行自动回退公开接口。',
+        url: 'https://kartaview.org/',
+        urlLabel: 'KartaView 官网 · 注册/登录后查看 API 与 Token 获取方式',
       },
       {
         name: 'tomtomKey', label: 'TomTom API Key（卫星主源）',
         hint: '填了以后卫星图优先用 TomTom Orbis Satellite（单张 256px 瓦片），失败/额度未放行自动回退 Esri 免 Key。',
+        url: 'https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key/',
+        urlLabel: 'TomTom 官方 · 如何获取 API Key',
+      },
+      {
+        name: 'openTopoKey', label: 'OpenTopography API Key（地形主源）',
+        hint: '填了以后地形高程优先用 OpenTopography COP30（30 米，半幅 ≤10 km；返回 AAIGrid），失败/额度未放行/更大范围自动回退 Open-Meteo 免 Key。',
+        url: 'https://portal.opentopography.org/requestService?service=api',
+        urlLabel: 'OpenTopography Portal · 登录后申请 API Key',
       },
     ]
 
@@ -160,6 +172,7 @@ window.__ModuleLoader__.load({
 .txp-check input{width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .txp-check input:disabled{cursor:default}
 .txp-note{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px}
+.txp-key-link{display:inline-block;width:fit-content;font-size:12px;color:var(--dsw-alias-brand-primary);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .txp-foot{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 @media(max-width:520px){.txp-wrap{padding:16px 12px 56px}.txp-title{font-size:19px}.txp-card{padding:13px}}
 `
@@ -453,6 +466,9 @@ window.__ModuleLoader__.load({
                               },
                             }),
                             h('span', { className: 'txp-muted' }, field.hint),
+                            h('a', {
+                              className: 'txp-key-link', href: field.url, target: '_blank', rel: 'noopener noreferrer',
+                            }, '获取 Key：' + field.urlLabel + ' ↗'),
                           )
                         }),
                       )

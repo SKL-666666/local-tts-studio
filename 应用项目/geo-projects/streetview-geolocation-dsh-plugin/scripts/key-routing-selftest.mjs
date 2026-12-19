@@ -24,11 +24,12 @@ process.env.DSH_TUXUN_ARTIFACT_DIR = artifactDir
 process.env.DSH_TUXUN_STATE_DIR = stateDir
 process.env.DSH_TUXUN_POLICY_FILE = policyFile
 await writeFile(policyFile, JSON.stringify(policy, null, 2))
-for (const name of ['DSH_TUXUN_KARTAVIEW_TOKEN', 'DSH_TUXUN_BAIDU_AK', 'DSH_TUXUN_TOMTOM_KEY']) delete process.env[name]
+for (const name of ['DSH_TUXUN_KARTAVIEW_TOKEN', 'DSH_TUXUN_BAIDU_AK', 'DSH_TUXUN_TOMTOM_KEY', 'DSH_TUXUN_OPEN_TOPO_KEY']) delete process.env[name]
 
 const TC = 'secret-tomtom-wxyz'
 const BK = 'secret-baidu-1234'
 const KK = 'secret-karta-9876'
+const OTK = 'secret-opentopo-5566'
 const image = (bytes, type = 'image/jpeg', status = 200) => new Response(bytes, { status, headers: { 'content-type': type } })
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
 const findTool = (tools, name) => tools.find(t => t.name === name)
@@ -53,7 +54,7 @@ try {
   await assert.rejects(() => saveProviderKeys({ unknownKey: 'x' }), KeyStoreError)
   await assert.rejects(() => saveProviderKeys({ baiduAk: 'bad\nline' }), /单行/)
   // 恢复全套测试 Key。
-  await saveProviderKeys({ baiduAk: BK, kartaviewToken: KK, tomtomKey: TC })
+  await saveProviderKeys({ baiduAk: BK, kartaviewToken: KK, tomtomKey: TC, openTopoKey: OTK })
 
   // ---- 卫星：TomTom Key 优先，Key 只放请求头、不写入结果，图保存到本地 ----
   let calls = []
@@ -174,6 +175,49 @@ try {
   assert.match(out, /KartaView 账号认证（Key 主源）/)
   assert.match(out, /kartaview-/)
 
+  // ---- 地形：OpenTopography COP30 Key 优先，AAIGrid 最近格点取值，Key 不回显；额度被拒回退 Open-Meteo ----
+  calls = []
+  acquired = []
+  const fetchTerrain = async (input, init = {}) => {
+    const url = String(input)
+    calls.push({ url, headers: init.headers ?? {} })
+    if (url.includes('portal.opentopography.org')) {
+      const u = new URL(url)
+      assert.equal(u.searchParams.get('demtype'), 'COP30')
+      assert.equal(u.searchParams.get('outputFormat'), 'AAIGrid')
+      assert.equal(u.searchParams.get('API_Key'), OTK)
+      const west = Number(u.searchParams.get('west'))
+      const south = Number(u.searchParams.get('south'))
+      const north = Number(u.searchParams.get('north'))
+      const cellsize = (north - south) / 3
+      const grid = `ncols 3\nnrows 3\nxllcorner ${west}\nyllcorner ${south}\ncellsize ${cellsize}\nNODATA_value -9999\n600 610 620\n590 600 610\n580 590 600\n`
+      return new Response(grid, { status: 200, headers: { 'content-type': 'text/plain' } })
+    }
+    if (url.includes('api.open-meteo.com')) return json({ elevation: [600, 610, 620, 590, 600, 610, 580, 590, 600] })
+    throw new Error('unexpected URL')
+  }
+  tools = createGeoTools({ fetchImpl: fetchTerrain, acquire: allowed, artifactDir })
+  out = await findTool(tools, 'tuxun_terrain').execute({ latitude: 46.6863, longitude: 7.8632, radiusM: 800, steps: 3 })
+  assert.deepEqual(acquired, ['terrain_key'])
+  assert.equal(calls.length, 1)
+  assert.match(out, /OpenTopography · COP30/)
+  assert.match(out, /最低 580 m/)
+  assert.match(out, /近似坡度约 1\.8%/)
+  assert.ok(!out.includes(OTK))
+  calls = []
+  acquired = []
+  const denyTerrainKey = async ({ service }) => {
+    acquired.push(service)
+    return service === 'terrain_key' ? { allowed: false, reason: 'daily_limit' } : { allowed: true }
+  }
+  tools = createGeoTools({ fetchImpl: fetchTerrain, acquire: denyTerrainKey, artifactDir })
+  out = await findTool(tools, 'tuxun_terrain').execute({ latitude: 46.6863, longitude: 7.8632, radiusM: 800, steps: 3 })
+  assert.deepEqual(acquired, ['terrain_key', 'terrain'])
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /api\.open-meteo\.com/)
+  assert.match(out, /Open-Meteo Elevation（免 Key 备选）/)
+  assert.match(out, /通道回退说明/)
+
   // ---- Host 配置路由：GET 只给掩码状态；POST 同时保存策略和 Key；非法 Key 不落盘 ----
   let handler
   registerConfigRoute({ webServer: { register(route) { handler = route.handler; return () => {} } } })
@@ -195,7 +239,7 @@ try {
   assert.equal(reply.body.ok, true)
   assert.equal(reply.body.keys.baiduAk.configured, true)
   assert.equal(reply.body.keys.baiduAk.source, 'file')
-  assert.ok(!reply.raw.includes(BK) && !reply.raw.includes(TC) && !reply.raw.includes(KK))
+  assert.ok(!reply.raw.includes(BK) && !reply.raw.includes(TC) && !reply.raw.includes(KK) && !reply.raw.includes(OTK))
   const newKeys = { ...(await getProviderKeys()), tomtomKey: 'secret-tomtom-new-4433' }
   const nextPolicy = { ...policy, dailyImageLimit: 12 }
   reply = await call('POST', { ...nextPolicy, keys: { tomtomKey: newKeys.tomtomKey } })

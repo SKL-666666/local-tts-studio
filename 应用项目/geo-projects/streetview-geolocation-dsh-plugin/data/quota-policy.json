@@ -14,6 +14,7 @@
     "streetview_key": { "label": "街景主源（Key 通道）", "dailyLimit": 2500, "unit": "次查询", "enabled": true },
     "streetview": { "label": "街景/全景取图", "dailyLimit": 500, "unit": "次查询", "enabled": true },
     "road": { "label": "路网/矢量瓦片", "dailyLimit": 500, "unit": "次查询", "enabled": true },
+    "terrain_key": { "label": "高程主源（Key 通道）", "dailyLimit": 500, "unit": "次查询", "enabled": true },
     "terrain": { "label": "高程/地形瓦片", "dailyLimit": 500, "unit": "次查询", "enabled": true },
     "reverse_image": { "label": "以图搜图", "dailyLimit": 500, "unit": "次查询", "enabled": true },
     "web_search": { "label": "联网搜索/抓取（受限场景）", "dailyLimit": 500, "unit": "次查询", "enabled": true },

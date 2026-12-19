@@ -1,6 +1,6 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.7.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.8.0`。它提供：
 
 1. **「图寻模式」Agent 预设**：只做街景定位分析的提示词，不写代码、不跑工程任务；先观察、先大后小、查知识库、记录证据、诚实表达把握度。
 2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
@@ -9,14 +9,14 @@
 5. **`/tuxun` 内置速查指令**：交互式 DSH/触手界面的斜杠命令菜单里直接查本地知识库、读某篇原文、看目录或状态；不经过模型、不花 token。完整街景分析仍走「图寻模式」。
 6. **左侧栏「图寻参数」快捷面板**：全局左侧栏直接点开，不必进插件页找配置；可调每日图片数、单图/每日时间预算、提醒阈值、到点闸门、各服务启停与每日上限、每图比例、时区和备注；刷新查看今日用量、当前图片配额与时间预算，保存即原子写回本地策略文件。主按钮使用 DSH 官方主题前景/填充 token，暗色主题不再白底白字。
 7. **真实外部地理数据工具（0.6.0 新增）**：模型可直接调用 `tuxun_geocode`（地名↔坐标/行政区）、`tuxun_roads`（Overpass 路网）、`tuxun_terrain`（高程/坡度）、`tuxun_satellite`（卫星影像裁片存本地图路径）、`tuxun_streetview`（KartaView 众包街景照片），全部免 Key；工具内部联网前自动登记配额，卫星/街景下载后用图像读取工具看图。反向图搜与 Mapillary（需 token）仍未接入。
-8. **服务 Key 自动通道（0.7.0 新增）**：左侧「图寻参数」里可填写百度全景 AK、KartaView Access Token、TomTom API Key；不填任何 Key 时照旧自动走免 Key 通道。填了 Key 就直接优先用 Key 主源（百度全景限中国大陆坐标优先，KartaView Token 全球优先，TomTom 卫星优先）；Key 通道本地配额闸门未放行或请求失败时，自动回退对应免 Key 通道并在结果中说明。Key 只存本机 `data/provider-keys.json`（已忽略 Git，权限 0600，GET 不回传明文），也支持环境变量 `DSH_TUXUN_BAIDU_AK`、`DSH_TUXUN_KARTAVIEW_TOKEN`、`DSH_TUXUN_TOMTOM_KEY`（环境变量优先）。**路网、高程工具本轮尚未接入 Key 主源**，仍只有免 Key 通道；`tuxun_roads` 的 TomTom Vector 和 `tuxun_terrain` 的 OpenTopography 留待下一步。
+8. **服务 Key 自动通道（0.8.0 更新）**：左侧「图寻参数」里可填写百度全景 AK、KartaView Access Token、TomTom API Key、OpenTopography API Key，每个输入框下方都有官方获取链接。不填任何 Key 时照旧自动走免 Key 通道。填了 Key 就直接优先用 Key 主源（百度全景限中国大陆坐标优先，KartaView Token 全球优先，TomTom 卫星优先，OpenTopography COP30 30 米地形优先，地形主源半径限 ≤10 km）；Key 通道本地配额闸门未放行或请求失败时，自动回退对应免 Key 通道并在结果中说明。Key 只存本机 `data/provider-keys.json`（已忽略 Git，权限 0600，GET 不回传明文），也支持环境变量 `DSH_TUXUN_BAIDU_AK`、`DSH_TUXUN_KARTAVIEW_TOKEN`、`DSH_TUXUN_TOMTOM_KEY`、`DSH_TUXUN_OPEN_TOPO_KEY`（环境变量优先）。**路网 Key 主源仍未接入**；`tuxun_roads` 目前只有 Overpass 免 Key 通道。**Esri World Imagery 已接入**（`tuxun_satellite` 免 Key 备选）；**OpenTopography 已接入 Key 主源**；**Copernicus GLO-30 Public（AWS S3 COG）尚未接入**，当前只通过 OpenTopography 的 COP30 或 Open-Meteo 间接使用 Copernicus DEM 数据。
 
 > 目录：`streetview-geolocation-dsh-plugin`（街景地理定位 DSH 插件版）  
 > 姊妹项目：`../streetview-geolocation-model`（街景地理定位 Model 版）
 
 ## 当前状态
 
-- 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后完全重启 DSH 桌面端，新建会话并选「图寻模式」让 0.7.0 的新提示词、Key 通道与参数面板生效；旧进程不会热加载。**
+- 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后完全重启 DSH 桌面端，新建会话并选「图寻模式」让 0.8.0 的新提示词、Key 通道与参数面板生效；旧进程不会热加载。**
 - 插件只声明预设，不向其他模式全局注入工具；工具只在「图寻模式」的 Agent 组合里出现。参数面板是独立的根级 UI 行 `tool-tuxun-ui`（`config.uiOnly: true`），只注册同源配置路由，不注册工具或命令；预设内的同名插件行才注册工具和 `/tuxun`。
 - 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、10 个工具与 `/tuxun` 命令的注册和调用、证据账本、配额闸门和落盘文件；参数校验/原子保存/配置 GET、POST、拒绝非法值与 405 的临时路由自检；时间预算提醒、单图/每日到点拒绝、关闭闸门仅提醒、服务停用拒绝和 `finish_image` 收尾；以及用 mock fetch 验证五个数据工具的 URL/参数、解析、卫星/街景本地存图、自动预占配额、非法参数不扣配额、停用服务不预留。`client.js` 另用 `node --check` 校验语法，未在测试中渲染 React。
 - 尚未在当前已运行的桌面端做侧栏点击、保存后下一轮生效或新按钮配色的端到端验收（需要重启 DSH 并刷新客户端，见「已知边界」）。
@@ -71,7 +71,7 @@
 | `tuxun_quota` | 配额与时间闸门：`status` 看额度/时间；`start_image` 新图片任务（结束上一张计时）；`acquire` 预占（服务停用或开启闸门时时间到点会拒）；`approve` 登记用户同意后的超额；`finish_image` 提前结束计时 | `action` 必填；`service`、`units`、`purpose`/`note` |
 | `tuxun_geocode` | 地名↔坐标/行政区；内部自动扣 1 次 `geocode` 配额 | `action`: `search` 用 `query`/`count`/`language`；`reverse` 用 `latitude`/`longitude` |
 | `tuxun_roads` | Overpass 查询坐标周围 OSM 道路；输出路名、ref 编号、等级、路面、限速、单行、桥隧及中心距；自动扣 `road` 配额 | `latitude`、`longitude` 必填；`radiusM` 20–2000 默认 300；`limit` 5–100 默认 35 |
-| `tuxun_terrain` | Open-Meteo 高程 N×N 网格；输出高程矩阵、高差、极值位置、近似坡度坡向；自动扣 `terrain` 配额 | `latitude`、`longitude` 必填；`radiusM` 100–50000 默认 800；`steps` 1–7 默认 3 |
+| `tuxun_terrain` | 有 OpenTopography Key 且半径 ≤10000m 时优先 COP30（30m）Key 主源，失败回退 Open-Meteo 90m；输出高程矩阵、高差、极值位置、近似坡度坡向；自动扣 `terrain_key` 或 `terrain` 配额 | `latitude`、`longitude` 必填；`radiusM` 100–50000 默认 800；`steps` 1–7 默认 3 |
 | `tuxun_satellite` | Esri World Imagery 按坐标截取卫星/航空 PNG 存到临时目录并返回绝对路径；自动扣 `satellite` 配额；之后必须读图 | `latitude`、`longitude` 必填；`spanM` 100–5000 默认 700；`size` 256–2048 默认 1024 |
 | `tuxun_streetview` | KartaView 全球众包街景照片列表；按距离排序，默认挑非 BLURRED 的一张下载到本地并返回路径；自动扣 `streetview` 配额；之后必须读图 | `latitude`、`longitude` 必填；`zoomLevel` 12–18 默认 16；`limit` 1–8 默认 5；`download` 默认 true；`pick` 可选 0 起下标 |
 
@@ -131,7 +131,7 @@
 - **实时外部数据（0.6.0，全部免 Key，当前网络实测）**：
   - 地名/反查：Open-Meteo Geocoding（GeoNames）与 BigDataCloud reverse-geocode-client（OSM 等地名库）。反查用于行政区参考，边界附近可能误差；不返回道路级导航。
   - 路网：Overpass API 镜像 `https://overpass.openstreetmap.fr/api/interpreter`（OSM 主站当前网络不可用；可用 `DSH_TUXUN_OVERPASS_URL` 换镜像），数据 © OpenStreetMap 贡献者 ODbL；众包道路可能缺漏/滞后，中心点距离不是路缘距离，单图默认半径内最多列 16 条详情。
-  - 地形：Open-Meteo Elevation API（Copernicus DEM 等公开格网）约 90 米级，仅辅助判断山势/坡度/谷地，不是测绘级，也不能测楼高或判断山在视野哪侧。
+  - 地形：未填 Key 时为 Open-Meteo Elevation API（约 90 米全球格网）；填 OpenTopography Key 后，半幅 ≤10 km 优先 COP30（Copernicus GLO-30，30 米 DSM，AAIGrid 最近格点取值），失败/配额闸门拒绝时回退 Open-Meteo。仅辅助判断山势/坡度/谷地，不是测绘级，也不能测楼高或判断山在视野哪侧。AWS S3 的 `copernicus-dem-30m` COG 直读尚未接入，仍需 COG 解码器。
   - 卫星：Esri World Imagery `export` 接口，按 bbox 输出 PNG；清晰度与拍摄日期随地区变化，仅定位核对，再分发要核对 Esri 署名与条款。
   - 街景：KartaView `https://api.kartaview.org/2.0/photo/` 众包照片，覆盖稀疏且可能较旧；不是 Google 街景，也不保证连续可移动。图片优先取 `imageLthUrl`（实测 `imageProcUrl` 对部分照片 HTTP 500），失败在同一次配额内回退 `imageThUrl`/`imageProcUrl`；车牌/人脸可能模糊，披露保留照片 id/sequence 线索。
   - 反向图搜与 Mapillary（免费 token，需账号）仍未接入；没有对应工具时提示词要求模型如实说明。

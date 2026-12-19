@@ -1,6 +1,6 @@
 {
   "name": "dsh-tuxun-knowledge",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "图寻模式：多模式检索的《图寻文档》知识库、免 Key 实时地理数据工具（地名/路网/地形/卫星/街景）、证据账本与配额/时间预算闸门、侧栏参数面板，以及街景定位 Agent 预设",
   "type": "module",
   "main": "./src/index.js",
