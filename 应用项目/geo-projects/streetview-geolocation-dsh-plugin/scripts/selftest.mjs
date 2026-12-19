@@ -28,6 +28,11 @@ try {
   assert.ok(pkg.files.includes('client.js'))
   const patch = await readFile(path.join(root, 'cordis.patch.yml'), 'utf8')
   assert.match(patch, /tool-tuxun-ui[\s\S]*?uiOnly: true/)
+  assert.match(
+    patch,
+    /1\. 分析图片[\s\S]*?2\. 引擎搜索[\s\S]*?3\. 调用知识库[\s\S]*?4\. 查询数据[\s\S]*?5\. 确定位置/,
+  )
+  assert.match(patch, /至少落到一级行政区\/地级市[\s\S]*?100 米内范围[\s\S]*?10 米级/)
   assert.equal(plugin.name, 'dsh-tuxun-knowledge')
   assert.deepEqual(plugin.inject, ['tools'])
   const expectedTools = ['tuxun_kb_search', 'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_ledger', 'tuxun_quota']
