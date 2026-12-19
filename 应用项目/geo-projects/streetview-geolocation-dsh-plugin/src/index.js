@@ -224,12 +224,12 @@ async function runLedger(args) {
       return `${formatLedger(opened)}\n\n${formatStartResult(quota)}`
     }
     case 'add_hypothesis': {
-      const result = await addHypothesis({ label: args.label, level: args.level, note: args.note })
+      const result = await addHypothesis({ label: args.label, level: args.level, note: args.note, coverage: args.coverage })
       return `${formatLedger(result.case)}\n${result.existed ? '该候选已存在，未重复创建。' : `已新增候选 ${result.hypothesis.id}。`}`
     }
     case 'add_evidence': {
       const result = await addEvidence({
-        claim: args.claim, observation: args.observation, scale: args.scale, scope: args.scope,
+        claim: args.claim, kind: args.kind, observation: args.observation, scale: args.scale, scope: args.scope,
         context: args.context, reliability: args.reliability, supports: args.supports,
         rejects: args.rejects, source: args.source,
       })
@@ -245,6 +245,7 @@ async function runLedger(args) {
     case 'update_hypothesis': {
       const result = await updateHypothesis({
         label: args.label ?? args.hypothesis, status: args.status, level: args.level, note: args.note,
+        coverage: args.coverage,
       })
       return `${formatLedger(result.case)}\n已更新候选 ${result.hypothesis.id}。`
     }
@@ -253,7 +254,16 @@ async function runLedger(args) {
       return `${formatLedger(result.case)}\n已登记待验证 ${result.check.id}。`
     }
     case 'close': {
-      const closed = await closeCase({ summary: args.summary })
+      const outcome = await closeCase({ summary: args.summary, acknowledgeWeak: args.acknowledgeWeak === true })
+      if (!outcome.closed) {
+        const next = outcome.blocking.length
+          ? '其中结构性问题（分类/支持关系/并列首选等）必须先按上面逐条修正，不能靠 acknowledgeWeak 跳过；修完后再判断是否封案。'
+          : '若当前确实只能给出低置信候选，必须在 summary 明写首选、备选、置信度低和缺口，然后重新调用 close 并传 acknowledgeWeak=true。'
+        const title = outcome.blocking.length
+          ? `证据硬度审计未通过：共 ${outcome.warnings.length} 项（${outcome.blocking.length} 项结构性问题必须修正）`
+          : `证据硬度审计提示 ${outcome.warnings.length} 项证据不足`
+        return `${title}；案件仍打开、计时未结束。\n${outcome.warnings.map(w => `- ⚠ ${w}`).join('\n')}\n\n${next}`
+      }
       let timerNote = ''
       try {
         const ended = await finishImage()
@@ -261,7 +271,11 @@ async function runLedger(args) {
       } catch (err) {
         timerNote = `\n（提示：本图配额计时未结束：${err?.message ?? err}）`
       }
-      return `${formatLedger(closed)}\n\n案件已封存。${timerNote}`}
+      const weakNote = outcome.warnings.length
+        ? `\n已以 acknowledgeWeak=true 封存，但仍有 ${outcome.warnings.length} 项审计提醒：最终答复必须向用户说明低置信度和具体缺口，不得包装成确定结论。`
+        : ''
+      return `${formatLedger(outcome.case)}\n\n案件已封存。${weakNote}${timerNote}`
+    }
     default:
       throw new LedgerError(`未知 action “${args.action}”。可用：status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / close`)
   }
@@ -291,16 +305,18 @@ async function runQuota(args) {
 
 const ledgerTool = makeTool({
   name: 'tuxun_ledger',
-  description: '图寻模式的证据账本（每张图按天存一个案件）。用 action 记录：open 开案并自动占一个每日图片名额；add_hypothesis 登记候选地点（level 按宏观/中观/微观等尺度）；add_evidence 把图像观察或资料写成带来源、尺度、可靠性的证据（claim 必填，supports / rejects 填候选 id 或标签，可用逗号分隔）；update_evidence / update_hypothesis 修正；add_next_check 登记待验证的工具检查；status 看全部候选-证据-待验证；export 导出 JSON；close 封存。先取证再下结论，不要把猜测写成本地已证实事实。当前是本地文件账本，不等于服务端防篡改审计。',
+  description: '图寻模式的证据账本（每张图按天存一个案件）。用 action 记录：open 开案并自动占一个每日图片名额；add_hypothesis 登记候选地点（level 按尺度；coverage 评估该候选国家的随机街景覆盖先验 rich/normal/sparse/rare/unknown，稀疏国家要先怀疑）；add_evidence 把图像观察或资料写成证据：kind 必选 fact=直接看到/读到的观察（须写 observation）｜document=读到原文（须写 source 文章/URL）｜inference=推断｜snippet=仅看摘要｜impression=印象/猜测｜absence=查无结果；只有 fact/document 算硬证据，摘要/印象/推断不能单独把一个 supported 候选排第一。同时写 claim、reliability、supports/rejects（候选 id 或标签，可用逗号分隔）；update_evidence / update_hypothesis 修正（可改 kind/coverage）；add_next_check 登记待验证检查；status 看候选-证据-待验证-硬度审计警告；export 导出 JSON；close 封案：有硬度审计警告会被拒并保持计时，必须先补硬证据/改分级/标覆盖；若确实只能低置信猜，summary 写明首选、备选、置信度低和缺口并传 acknowledgeWeak=true。先取证再下结论。当前是本地文件账本，不等于服务端防篡改审计。',
   properties: {
     action: { type: 'string', description: 'status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / close', enum: ['status', 'export', 'open', 'add_hypothesis', 'add_evidence', 'update_evidence', 'update_hypothesis', 'add_next_check', 'close'] },
     title: { type: 'string', description: 'open：本张图的短标题' },
     label: { type: 'string', description: '候选标签（add_hypothesis / update_hypothesis / add_evidence 里也可用）' },
     hypothesis: { type: 'string', description: 'update_hypothesis：候选标签或 id' },
     level: { type: 'string', description: '候选的地理尺度（如 洲/宏观、国家、省州/中观、城市、街道/微观）' },
+    coverage: { type: 'string', description: '候选国家/地区的街景覆盖先验：rich 丰富 / normal 一般 / sparse 稀疏 / rare 极稀疏 / unknown 未知。命中极稀疏覆盖的随机街景要大幅降权；靠知识库或已知覆盖评估', enum: ['rich', 'normal', 'sparse', 'rare', 'unknown'] },
     status: { type: 'string', description: '候选状态：open / supported / uncertain / rejected；update_hypothesis 用', enum: ['open', 'supported', 'uncertain', 'rejected'] },
     note: { type: 'string', description: '备注' },
     claim: { type: 'string', description: 'add_evidence：这条证据支持/反对什么命题' },
+    kind: { type: 'string', description: 'add_evidence / update_evidence 必选：证据类别。fact 事实观察（硬，需具体 observation）｜document 原文核对（硬，需 source）｜inference 推断（中）｜snippet 仅看摘要（软）｜impression 印象猜测（软）｜absence 查无结果（参考）。泛词印象不能标 fact。', enum: ['fact', 'document', 'inference', 'snippet', 'impression', 'absence'] },
     observation: { type: 'string', description: '具体观察或原文事实（不要只写结论）' },
     scale: { type: 'string', description: '证据的地理尺度：点 / 街道 / 城市 / 省州 / 国家 / 区域 / 全球' },
     scope: { type: 'string', description: '证据适用范围，例如“仅右舵左行国家”“仅温带”' },
@@ -313,6 +329,7 @@ const ledgerTool = makeTool({
     evidenceId: { type: 'string', description: 'update_evidence 的另一个参数名，等同 id' },
     text: { type: 'string', description: 'add_next_check：接下来要验证的具体事项' },
     summary: { type: 'string', description: 'close：结论摘要' },
+    acknowledgeWeak: { type: 'boolean', description: 'close：只有审计警告无法消除、确需低置信封案时才传 true；summary 必须写明首选、备选、置信度低及缺口' },
   },
   required: ['action'],
   async execute(args) {

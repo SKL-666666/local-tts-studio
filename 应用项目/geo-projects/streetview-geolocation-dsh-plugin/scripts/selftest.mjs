@@ -175,10 +175,11 @@ try {
   const opened = await ledger.execute({ action: 'open', title: '自检：路边电线杆' })
   assert.match(opened, /图寻证据账本｜自检：路边电线杆/)
   assert.match(opened, /今日图片任务已登记/)
-  await ledger.execute({ action: 'add_hypothesis', label: '马来半岛', level: '中观' })
-  await ledger.execute({ action: 'add_hypothesis', label: '日本', level: '宏观' })
+  await ledger.execute({ action: 'add_hypothesis', label: '马来半岛', level: '中观', coverage: 'normal' })
+  await ledger.execute({ action: 'add_hypothesis', label: '日本', level: '宏观', coverage: 'normal' })
   const added = await ledger.execute({
     action: 'add_evidence',
+    kind: 'inference',
     claim: '深沟槽混凝土电线杆更常见于马来半岛',
     observation: '电线杆截面有深竖槽，杆身灰色',
     scale: '国家',
@@ -190,22 +191,47 @@ try {
     source: '自检人工样例，不是知识库原文',
   })
   assert.match(added, /已登记证据 e1/)
-  assert.match(added, /支持 1 \/ 反对 0/)
+  assert.match(added, /支持 硬0 中1 软0 \/ 反对 硬0 中0 软0/)
+  await ledger.execute({ action: 'update_hypothesis', label: '马来半岛', status: 'supported' })
+  // 只有推断支撑的领先候选不能封案，案件与计时必须保持。
+  const blocked = await ledger.execute({ action: 'close', summary: '自检：仅有推断' })
+  assert.match(blocked, /证据硬度审计提示/)
+  assert.match(blocked, /没有硬证据支持/)
+  assert.match(blocked, /低置信候选.*acknowledgeWeak=true/)
+  assert.match(await ledger.execute({ action: 'status' }), /案件仍打开|open/)
+  // fact 必须给出具体观察，不能只写结论。
+  const factMissing = await ledger.execute({
+    action: 'add_evidence', kind: 'fact', claim: '空泛结论', reliability: '高', supports: ['马来半岛'],
+  })
+  assert.match(factMissing, /kind=fact（事实观察）必须写 observation/)
   const conflict = await ledger.execute({
-    action: 'add_evidence', claim: '不应成功的自相矛盾证据', supports: ['马来半岛'], rejects: ['h1'],
+    action: 'add_evidence', kind: 'fact', claim: '不应成功的自相矛盾证据', observation: '自检观察', supports: ['马来半岛'], rejects: ['h1'],
   })
   assert.match(conflict, /无法执行：同一证据不能同时支持与反对同一候选/)
   const auto = await ledger.execute({
-    action: 'add_evidence', claim: '右舵左行', supports: ['泰国', '马来西亚'], reliability: '高',
+    action: 'add_evidence', kind: 'snippet', claim: '右舵左行', supports: ['泰国', '马来西亚'], reliability: '中',
   })
   assert.match(auto, /自动登记了未分层候选/)
   assert.match(auto, /h3/)
-  await ledger.execute({ action: 'update_evidence', id: 'e1', reliability: '高', context: '裁切图，右半可见' })
+  // 摘要不能当硬证据；仅看摘要的 e2 触发闸门。读原文后改成 document 才放行。
+  assert.match(await ledger.execute({ action: 'close', summary: '自检：仅看摘要' }), /只是摘要\/搜索片段/)
+  // 结构性问题（摘要直接挂支持）不能靠 acknowledgeWeak 声明低置信来跳过。
+  const cannotAck = await ledger.execute({ action: 'close', summary: '自检：试图声明低置信绕过', acknowledgeWeak: true })
+  assert.match(cannotAck, /结构性问题.*必须先/)
+  assert.match(cannotAck, /只是摘要\/搜索片段/)
+  assert.match(await ledger.execute({ action: 'status' }), /案件仍打开|open/)
+  await ledger.execute({ action: 'update_evidence', id: 'e1', kind: 'fact', reliability: '高', context: '裁切图，右半可见' })
+  await ledger.execute({ action: 'update_evidence', id: 'e2', kind: 'document', source: '自检原文摘录：右舵左行清单' })
+  await ledger.execute({ action: 'update_hypothesis', label: '马来半岛', status: 'supported' })
   await ledger.execute({ action: 'update_hypothesis', label: '泰国', status: 'rejected', note: '自检演示' })
   await ledger.execute({ action: 'add_next_check', text: '查知识库：马来西亚 电线杆' })
   const statusText = await ledger.execute({ action: 'status' })
   assert.match(statusText, /裁切图，右半可见/)
   assert.match(statusText, /支持：马来半岛；反对：日本/)
+  assert.match(statusText, /马来半岛（中观）｜supported｜支持 硬1 中0 软0 \/ 反对 硬0 中0 软0｜覆盖先验 一般/)
+  assert.match(statusText, /日本（宏观）｜候选｜支持 硬0 中0 软0 \/ 反对 硬1 中0 软0/)
+  assert.match(statusText, /覆盖先验 一般/)
+  assert.match(statusText, /证据硬度审计：通过/)
   assert.match(statusText, /待确认（1）/)
   assert.match(statusText, /泰国/)
   const exported = JSON.parse(await ledger.execute({ action: 'export' }))
@@ -213,8 +239,24 @@ try {
   assert.equal(exported.hypotheses.length, 4)
   const closed = await ledger.execute({ action: 'close', summary: '自检结束：仅验证结构，不代表真实定位。' })
   assert.match(closed, /案件已封存/)
+  assert.doesNotMatch(closed, /无法直接封案/)
   assert.equal(await ledger.execute({ action: 'export' }), '当前没有进行中的案件。')
   assert.match(await ledger.execute({ action: 'bogus' }), /未知 action/)
+
+  // 若确实只有软证据/未评估覆盖，允许明确披露后以 acknowledgeWeak=true 低置信封案；用隔离状态目录避免影响主配额计数。
+  const mainStateDir = process.env.DSH_TUXUN_STATE_DIR
+  process.env.DSH_TUXUN_STATE_DIR = path.join(tempState, 'ledger-low-confidence')
+  await ledger.execute({ action: 'open', title: '自检：低置信出口' })
+  await ledger.execute({ action: 'add_hypothesis', label: '某国候选', level: '宏观', coverage: 'unknown' })
+  await ledger.execute({ action: 'add_evidence', kind: 'inference', claim: '只有推断', supports: ['某国候选'], reliability: '低' })
+  await ledger.execute({ action: 'update_hypothesis', label: '某国候选', status: 'supported' })
+  const lowWarn = await ledger.execute({ action: 'close', summary: '低置信，证据不足' })
+  assert.match(lowWarn, /证据硬度审计提示/)
+  const weakSealed = await ledger.execute({ action: 'close', acknowledgeWeak: true, summary: '首选某国候选，置信度低，未评估覆盖，无硬证据。' })
+  assert.match(weakSealed, /案件已封存/)
+  assert.match(weakSealed, /已以 acknowledgeWeak=true 封存/)
+  assert.match(weakSealed, /必须向用户说明低置信度和具体缺口/)
+  process.env.DSH_TUXUN_STATE_DIR = mainStateDir
 
   // 配额：open 已自动登记第 1 张图（img-...-1），封案会结束该图计时；再显式开配额自检图。
   // 每日 500 次/服务，每图 50 次。
