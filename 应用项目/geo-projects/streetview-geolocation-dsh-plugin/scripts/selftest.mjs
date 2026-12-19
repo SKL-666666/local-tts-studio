@@ -12,6 +12,7 @@ import { Readable } from 'node:stream'
 import { browseCatalog, openKnowledge, readArticle, searchKnowledge } from '../src/knowledge.js'
 import { CONFIG_PATH, registerConfigRoute } from '../src/config-route.js'
 import { createGeoTools } from '../src/geodata.js'
+import { createReverseImageTool } from '../src/reverse-image.js'
 import * as plugin from '../src/index.js'
 import { QuotaError, getQuotaStatus, readPolicyDocument, savePolicyDocument, validatePolicyDocument } from '../src/quota.js'
 import { stateDir } from '../src/storage.js'
@@ -39,6 +40,7 @@ try {
   const expectedTools = [
     'tuxun_kb_search', 'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_ledger', 'tuxun_quota',
     'tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview',
+    'tuxun_reverse_image',
   ]
   assert.deepEqual(plugin.tools.map(t => t.name), expectedTools)
 
@@ -356,6 +358,66 @@ try {
   const deniedGeoOut = await deniedGeo.tuxun_satellite.execute({ latitude: 46.6, longitude: 7.8 })
   assert.match(deniedGeoOut, /^【时间提醒】配额闸门未放行：外部服务 satellite 已停用/)
   assert.ok(!deniedGeoOut.includes('已保存'))
+
+  // ---- 百度识图反查（mock 上传/结果页/相似接口，不访问真实百度或浏览器） ----
+  const revImage = path.join(geoDir, 'rev-sample.jpg')
+  await writeFile(revImage, Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]))
+  const revCards = [
+    { cardName: 'cardHeader', tplData: { pano: { list: [{ subTitle: '埃菲尔铁塔' }] } } },
+    { cardName: 'same', tplData: { list: [{ title: ['巴黎 · 埃菲尔铁塔'], url: 'https://travel.example/eiffel', website: '示例旅行', image_src: 'https://img.example/e.jpg' }] } },
+    { cardName: 'simipic', tplData: { firstUrl: 'https://graph.baidu.com/ajax/pcsimi?token=fake' } },
+  ]
+  const revHtml = `<html><script>window.cardData = ${JSON.stringify(revCards)};</script></html>`
+  const revCalls = []
+  let revMint = 0
+  const revAcquireLog = []
+  const revFetch = async (url, options = {}) => {
+    const target = String(url)
+    revCalls.push(target)
+    if (target.startsWith('https://graph.baidu.com/upload?uptime=')) {
+      assert.equal(options.method, 'POST')
+      assert.equal(options.headers['Acs-Token'], 'fake-acs-token')
+      assert.equal(options.headers.Cookie, 'BAIDUID=fake')
+      assert.ok(options.body instanceof FormData)
+      return new Response(JSON.stringify({ status: 0, data: { url: 'https://graph.baidu.com/s?session_id=fake&sign=fake', sign: 'fake' } }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (target.startsWith('https://graph.baidu.com/s?')) {
+      assert.equal(options.headers.Cookie, 'BAIDUID=fake')
+      return new Response(revHtml, { status: 200, headers: { 'content-type': 'text/html' } })
+    }
+    if (target.startsWith('https://graph.baidu.com/ajax/pcsimi?')) {
+      return new Response(JSON.stringify({ status: 0, data: { list: [{ fromUrl: 'https://example.com/photo/1', width: 640, height: 480 }, { fromUrl: 'https://example.com/photo/1', width: 640, height: 480 }, { fromUrl: 'https://example.com/photo/2', width: 320, height: 200 }] } }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    throw new Error(`未预期的反图搜 URL：${target}`)
+  }
+  const mockReverseTool = createReverseImageTool({
+    fetchImpl: revFetch,
+    acquire: async args => { revAcquireLog.push(args.service); return { allowed: true, service: args.service, requested: 1, imageId: 'img-mock', usedToday: 1, dailyLimit: 500, usedByImage: 1, perImageLimit: 50 } },
+    decorate: mockDecorate,
+    mintToken: async () => { revMint++; return { token: 'fake-acs-token', sdkParams: 'fake-sdk', cookie: 'BAIDUID=fake', userAgent: 'TestUA' } },
+  })
+  const revOut = await mockReverseTool.execute({ imagePath: revImage })
+  assert.match(revOut, /^【时间提醒】百度识图反查：rev-sample\.jpg（image\/jpeg/)
+  assert.match(revOut, /识别出的实体\/主题：埃菲尔铁塔/)
+  assert.match(revOut, /《巴黎 · 埃菲尔铁塔》/)
+  assert.match(revOut, /https:\/\/travel\.example\/eiffel/)
+  assert.match(revOut, /相似图片所在页面：共 3 条（去重后列 2 条/)
+  assert.match(revOut, /https:\/\/example\.com\/photo\/1 640×480/)
+  assert.match(revOut, /https:\/\/example\.com\/photo\/2 320×200/)
+  assert.match(revOut, /不是地理坐标/)
+  assert.equal(revMint, 1)
+  assert.deepEqual(revAcquireLog, ['reverse_image'])
+  assert.deepEqual(revCalls.map(u => u.split('?')[0]), ['https://graph.baidu.com/upload', 'https://graph.baidu.com/s', 'https://graph.baidu.com/ajax/pcsimi'])
+  const revBeforeInvalid = revCalls.length
+  assert.match(await mockReverseTool.execute({ imagePath: path.join(geoDir, 'missing.jpg') }), /无法执行：无法读取图片/)
+  assert.equal(revCalls.length, revBeforeInvalid, '读不到本地图片不应联网')
+  assert.equal(revAcquireLog.length, 1, '参数/文件校验失败不应预占反图搜配额')
+  const deniedReverse = createReverseImageTool({
+    fetchImpl: revFetch, mintToken: async () => { revMint++; return { token: 'x', sdkParams: 'x', cookie: 'x' } },
+    acquire: async () => ({ allowed: false, reason: 'service_disabled', service: 'reverse_image' }), decorate: mockDecorate,
+  })
+  assert.match(await deniedReverse.execute({ imagePath: revImage }), /^【时间提醒】配额闸门未放行：外部服务 reverse_image 已停用/)
+  assert.equal(revMint, 1, '配额未放行不能启动无头浏览器取令牌')
 
   // ---- 参数面板：校验、原子保存、Host GET/POST 路由（全部在临时策略文件上） ----
   process.env.DSH_TUXUN_POLICY_FILE = path.join(tempState, 'quota-policy.json')

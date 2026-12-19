@@ -1,11 +1,13 @@
 /**
  * 图寻模式 · DSH 插件
- * 工具：知识库多模式检索/读取/目录 + 证据账本 + 配额闸门；UI 可用时另挂 /tuxun 速查命令。
+ * 工具：知识库多模式检索/读取/目录 + 证据账本 + 配额闸门 + 地理数据 + 百度识图反查；
+ * UI 可用时另挂 /tuxun 速查命令。
  */
 import { browseCatalog, readArticle, searchKnowledge, SEARCH_MODE_LABELS } from './knowledge.js'
 import { registerTuxunCommands } from './commands.js'
 import { registerConfigRoute } from './config-route.js'
 import { createGeoTools } from './geodata.js'
+import { createReverseImageTool } from './reverse-image.js'
 import {
   LedgerError, addEvidence, addHypothesis, addNextCheck, closeCase, formatLedger,
   getLedger, openCase, updateEvidence, updateHypothesis,
@@ -50,6 +52,9 @@ async function withTimeNotice(text) {
 // 计划 4：真正接上外部地理数据（不是只登记服务名）。它们内部自行预占配额；
 // 统一在这里给结果附带时间预算提醒。
 const geoTools = createGeoTools({ decorate: withTimeNotice })
+// 百度识图反向图片搜索：工具内自动预占 reverse_image 配额；仅在联网前调用本机
+// 无头 Chrome/Edge 取百度 ACS 令牌，不通过浏览器上传图片。
+const reverseImageTool = createReverseImageTool({ decorate: withTimeNotice })
 
 function formatSearch(result, limit) {
   const { query, total, hits } = result
@@ -349,7 +354,7 @@ const quotaTool = makeTool({
   },
 })
 
-export const tools = [searchTool, readTool, catalogTool, ledgerTool, quotaTool, ...geoTools]
+export const tools = [searchTool, readTool, catalogTool, ledgerTool, quotaTool, ...geoTools, reverseImageTool]
 
 export function apply(ctx, config = {}) {
   // bundle 中的常驻 UI 桥接实例只提供参数面板的 Host 路由；
@@ -363,7 +368,7 @@ export function apply(ctx, config = {}) {
     ctx.effect(() => ctx.tools.register(tool), `tuxun-knowledge.${tool.name}`)
   }
   // 交互式 DSH / 触手界面有 commands 注册表时，额外挂一个 `/tuxun` 斜杠菜单入口。
-  // 无 UI / 无 commands 的环境不受影响，五个工具照常注册。
+  // 无 UI / 无 commands 的环境不受影响，工具照常注册。
   if (typeof ctx.inject === 'function') ctx.inject(['commands'], commandCtx => registerTuxunCommands(commandCtx))
   else if (ctx.commands) registerTuxunCommands(ctx)
 }

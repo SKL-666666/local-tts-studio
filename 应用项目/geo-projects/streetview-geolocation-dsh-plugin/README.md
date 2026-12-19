@@ -1,6 +1,6 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.9.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.10.0`。它提供：
 
 1. **「图寻模式」Agent 预设**：只做街景定位分析的提示词，不写代码、不跑工程任务；先观察、先大后小、查知识库、记录证据、诚实表达把握度。
 2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
@@ -8,7 +8,7 @@
 4. **配额与时间预算闸门**：按「每日图片任务 + 每图每服务 1/10 当日免费额度」预占外部查询次数；另有单图/每日墙钟时间预算，到点提醒，开启闸门时拒绝新的 acquire；服务也可单独停用。额度超额必须停下经用户明确同意。
 5. **`/tuxun` 内置速查指令**：交互式 DSH/触手界面的斜杠命令菜单里直接查本地知识库、读某篇原文、看目录或状态；不经过模型、不花 token。完整街景分析仍走「图寻模式」。
 6. **左侧栏「图寻参数」快捷面板**：全局左侧栏直接点开，不必进插件页找配置；可调每日图片数、单图/每日时间预算、提醒阈值、到点闸门、各服务启停与每日上限、每图比例、时区和备注；刷新查看今日用量、当前图片配额与时间预算，保存即原子写回本地策略文件。主按钮使用 DSH 官方主题前景/填充 token，暗色主题不再白底白字。
-7. **真实外部地理数据工具（0.6.0 新增，0.9.0 增强）**：模型可直接调用 `tuxun_geocode`（地名↔坐标/行政区）、`tuxun_roads`（Overpass 路网；0.9.0 起同时返回每条路最近路段的轴线走向 0–359°/正北顺时针及最近点距离，用于与截图路口几何匹配）、`tuxun_terrain`（高程网格/坡度；可从矩阵自算山脊仰角轮廓）、`tuxun_satellite`（卫星影像裁片存本地图路径）、`tuxun_streetview`（KartaView 众包街景照片）；工具内部联网前自动登记配额，卫星/街景下载后用图像读取工具看图。不填 Key 即可用；反向图搜与 Mapillary（需 token）仍未接入。
+7. **真实外部地理数据工具（0.6.0 新增，0.9.0 增强）**：模型可直接调用 `tuxun_geocode`（地名↔坐标/行政区）、`tuxun_roads`（Overpass 路网；0.9.0 起同时返回每条路最近路段的轴线走向 0–359°/正北顺时针及最近点距离，用于与截图路口几何匹配）、`tuxun_terrain`（高程网格/坡度；可从矩阵自算山脊仰角轮廓）、`tuxun_satellite`（卫星影像裁片存本地图路径）、`tuxun_streetview`（KartaView 众包街景照片）；工具内部联网前自动登记配额，卫星/街景下载后用图像读取工具看图。不填 Key 即可用；另新增 **`tuxun_reverse_image`（0.10.0）**：对本地裁剪图做百度识图反查，返回识别出的实体/主题、相同或近同图源标题+链接、相似图片所在页面；自动预占 `reverse_image` 配额。它用本机无头 Chrome/Edge 现场生成百度 ACS 令牌后直接上传图片，不通过浏览器上传；Mapillary（需 token）仍未接入。图搜结果只是线索（可能被搬运、广告或错配），必须先写清假设再用于查证。
    - **0.9.0 工具实战方法**：系统提示词和工具说明写清四类数据的用法与判定标准——路网把截图路口走向/岔路拓扑与工具返回轴线比较；卫星用于核对城镇形态、桥/河、建筑与院落布局（必须先读图）；地形用于把高程矩阵按相对中心方位与距离换算为仰角轮廓；街景只在前几步把候选缩到具体路口/街段后作最终确认。强调先写可证伪预测、再查询、写回账本；禁止拿几个候选城镇各跑一遍后把“有路/有山/查询成功”当成定位证据。
 8. **服务 Key 自动通道（0.8.0 更新）**：左侧「图寻参数」里可填写百度全景 AK、KartaView Access Token、TomTom API Key、OpenTopography API Key，每个输入框下方都有官方获取链接。不填任何 Key 时照旧自动走免 Key 通道。填了 Key 就直接优先用 Key 主源（百度全景限中国大陆坐标优先，KartaView Token 全球优先，TomTom 卫星优先，OpenTopography COP30 30 米地形优先，地形主源半径限 ≤10 km）；Key 通道本地配额闸门未放行或请求失败时，自动回退对应免 Key 通道并在结果中说明。Key 只存本机 `data/provider-keys.json`（已忽略 Git，权限 0600，GET 不回传明文），也支持环境变量 `DSH_TUXUN_BAIDU_AK`、`DSH_TUXUN_KARTAVIEW_TOKEN`、`DSH_TUXUN_TOMTOM_KEY`、`DSH_TUXUN_OPEN_TOPO_KEY`（环境变量优先）。**路网 Key 主源仍未接入**；`tuxun_roads` 目前只有 Overpass 免 Key 通道。**Esri World Imagery 已接入**（`tuxun_satellite` 免 Key 备选）；**OpenTopography 已接入 Key 主源**；**Copernicus GLO-30 Public（AWS S3 COG）尚未接入**，当前只通过 OpenTopography 的 COP30 或 Open-Meteo 间接使用 Copernicus DEM 数据。
 
@@ -19,7 +19,7 @@
 
 - 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后完全重启 DSH 桌面端，新建会话并选「图寻模式」让 0.9.x 的实战方法提示与路网走向输出生效；旧进程不会热加载。设置页若提示“当前 DSH 主进程还没有加载带 Key 的设置接口”，就是旧进程未退出。**
 - 插件只声明预设，不向其他模式全局注入工具；工具只在「图寻模式」的 Agent 组合里出现。参数面板是独立的根级 UI 行 `tool-tuxun-ui`（`config.uiOnly: true`），只注册同源配置路由，不注册工具或命令；预设内的同名插件行才注册工具和 `/tuxun`。
-- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、10 个工具与 `/tuxun` 命令的注册和调用、证据账本、配额闸门和落盘文件；参数校验/原子保存/配置 GET、POST、拒绝非法值与 405 的临时路由自检；时间预算提醒、单图/每日到点拒绝、关闭闸门仅提醒、服务停用拒绝和 `finish_image` 收尾；以及用 mock fetch 验证五个数据工具的 URL/参数、解析、卫星/街景本地存图、自动预占配额、非法参数不扣配额、停用服务不预留。`client.js` 另用 `node --check` 校验语法，未在测试中渲染 React。
+- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、11 个工具与 `/tuxun` 命令的注册和调用、证据账本、配额闸门和落盘文件；参数校验/原子保存/配置 GET、POST、拒绝非法值与 405 的临时路由自检；时间预算提醒、单图/每日到点拒绝、关闭闸门仅提醒、服务停用拒绝和 `finish_image` 收尾；以及用 mock fetch 验证五个数据工具的 URL/参数、解析、卫星/街景本地存图、自动预占配额、非法参数不扣配额、停用服务不预留；反图搜用 mock 上传/结果页/相似接口验证解析、本地存图前校验、自动预占及配额未放行时不取令牌。`client.js` 另用 `node --check` 校验语法，未在测试中渲染 React。
 - 尚未在当前已运行的桌面端做侧栏点击、保存后下一轮生效或新按钮配色的端到端验收（需要重启 DSH 并刷新客户端，见「已知边界」）。
 
 ## 怎么用
@@ -29,7 +29,7 @@
    「这是我在图寻里遇到的一张图，先判断国家，再给依据。」
 3. 模型默认按「图寻模式」的**五步标准工作流**做完整张图，用户只要其中一步时除外：
    1. **分析图片**：先放大、分区观察，逐项列文字、路牌/路桩、车牌、道路标线、护栏、杆线、建筑、植被、土壤、太阳/阴影、车辆、人物、街景车与相机代际等线索，逐条判断有用/待定/无用，形成半球→大洲→国家→地区的初步假设。
-   2. **引擎搜索**：把最可核验的文字、语言、区号、道路编号、品牌、地标转成多语言关键词，先 `web_search`，需要时 `web_fetch` 打开原始页面核对；反向图搜当前工具集没有可用实现，提示词明令不得假装上传过图片，只能把图中的文字与外观转成文字检索。搜索前用 `tuxun_quota acquire` 登记 `web_search`/`reverse_image`。
+   2. **引擎搜索**：把最可核验的文字、语言、区号、道路编号、品牌、地标转成多语言关键词，先 `web_search`，需要时 `web_fetch` 打开原始页面核对；还可对裁剪后的本地图调用 `tuxun_reverse_image` 做百度识图反查，它自动预占 `reverse_image` 配额。图搜返回的实体、相同/近同图源标题和相似图来源域名都是待核实的线索，可能来自搬运、旅游广告或旧图；必须再用文字搜索或地图工具核对，不能直接当定位事实。`web_search`/`web_fetch` 仍先手动 `tuxun_quota acquire service=web_search`。
    3. **调用知识库**：带着候选调用 `tuxun_kb_search`（支持描述性别名，如「棱状电线杆」）；强/中命中必须 `tuxun_kb_read` 读原文，弱/无命中最多换一次短词或 `tuxun_kb_catalog` 查目录，仍无则回到第 2 步补搜。
    4. **查询数据**：只在有具体缺口时调用五个真实数据工具；它们联网前会自动预占 1 次对应服务配额，不要再手动 `tuxun_quota acquire` 这五类，每张图每服务默认最多用当日额度的 1/10，额度不足必须停下取得用户明确同意再 `approve`。已有候选城镇→`tuxun_geocode`；路网/编号→`tuxun_roads`（用返回的最近路段轴线走向、岔口/路面/桥等匹配截图）；地形坡度/山脊轮廓→`tuxun_terrain`；道路走向/建筑/水体→`tuxun_satellite` 并立刻读本地图；街景细节→`tuxun_streetview` 并读本地图，仅作候选缩到街段后的最终确认。结果不足、无照片、失败要如实说明，不能编造查询结果；每次结果写进证据账本。提示词另设「外部数据工具实战方法」：先量化截图中的方位/山形/路口布局，再写“若是此处会看到什么”，查询后回填支持/反对/无信息；禁止无依据挑城镇各跑一遍或用“有路/有山/查询成功”冒充定位进展。
    5. **确定位置**：用 `tuxun_ledger` 把候选、支持/反对证据和待查项落盘并做反证检查，再给结论；至少尽量落到一级行政区/地级市，证据够时给坐标或 100 米内范围，把握很高才到 10 米级；不足时给首选、备选、置信度与下一步，最后 `close`。
@@ -59,7 +59,7 @@
 | `/tuxun status` | 看当前证据账本与配额 |
 | `/tuxun help` | 简单帮助 |
 
-命令只面向用户输出，不写进模型对话，也不消耗 token；要拿速查结果继续推理，可把需要的摘录复制到「图寻模式」会话。`/tuxun` 只在交互式 DSH/触手命令服务存在时注册，无 UI 的 CLI 环境没有这个菜单入口，但五个工具照常工作。
+命令只面向用户输出，不写进模型对话，也不消耗 token；要拿速查结果继续推理，可把需要的摘录复制到「图寻模式」会话。`/tuxun` 只在交互式 DSH/触手命令服务存在时注册，无 UI 的 CLI 环境没有这个菜单入口，但地理数据与反图搜工具照常工作。
 
 ## 工具
 
@@ -75,6 +75,7 @@
 | `tuxun_terrain` | 有 OpenTopography Key 且半径 ≤10000m 时优先 COP30（30m）Key 主源，失败回退 Open-Meteo 90m；输出高程矩阵、高差、极值位置、近似坡度坡向；自动扣 `terrain_key` 或 `terrain` 配额 | `latitude`、`longitude` 必填；`radiusM` 100–50000 默认 800；`steps` 1–7 默认 3 |
 | `tuxun_satellite` | Esri World Imagery 按坐标截取卫星/航空 PNG 存到临时目录并返回绝对路径；自动扣 `satellite` 配额；之后必须读图 | `latitude`、`longitude` 必填；`spanM` 100–5000 默认 700；`size` 256–2048 默认 1024 |
 | `tuxun_streetview` | KartaView 全球众包街景照片列表；按距离排序，默认挑非 BLURRED 的一张下载到本地并返回路径；自动扣 `streetview` 配额；之后必须读图 | `latitude`、`longitude` 必填；`zoomLevel` 12–18 默认 16；`limit` 1–8 默认 5；`download` 默认 true；`pick` 可选 0 起下标 |
+| `tuxun_reverse_image` | 百度识图反向图片搜索：上传本地裁剪图，返回识别实体、相同/近同图源标题+链接、相似图片所在页面；自动扣 `reverse_image` 配额；仅作线索 | `imagePath` 必填（本地 JPG/PNG/WebP/GIF/BMP，≤5 MB）；`maxResults` 1–15 默认 8 |
 
 查询建议短而具体：`马来西亚 车牌`、`日本 电线杆`、`Gen 4`、`路桩`。也支持自然描述，如 `棱状电线杆`（会扩展为凹槽/条纹/棱柱/螺纹等同义说法再检索）。  
 例如 `tuxun_kb_search(query="Gen ?[1-4]", mode="regex")`、`tuxun_kb_search(query="日本 电线杆", mode="all")`、`tuxun_kb_search(query="电线杆", mode="phrase")`。只命中零散二元组等低权重碎片会判「弱」，不会因为命中篇数多就冒充强；弱/无命中的输出自带 `site:yuque.com/chaofun/tuxun`、Bing、百度搜索词/链接，并提醒先 `tuxun_quota acquire service=web_search`。`tuxun_kb_search` 本身不联网，不会自动调用搜索工具；由 Agent 看完强度后决定去用现有 `web_search` / `web_fetch`。
@@ -89,7 +90,7 @@
 - 每个外部服务本地默认预算 **500 次/日**，每张图最多用当日额度的 **10% → 50 次**。
 - **时间预算**：单图默认 **15 分钟**、每日累计默认 **180 分钟**（`Asia/Shanghai` 日界），从开案到封案的墙钟时间；默认到 80% 在工具结果中提醒，到点且 `enforceTimeBudget: true` 时拒绝新的 acquire（不扣额度）。关闭 `enforceTimeBudget` 只提醒；可在面板调分钟数/阈值。
 - **服务开关**：每个服务有 `enabled`（默认 true）；停用后 `acquire` 返回 `service_disabled`，不扣额度也不占图片任务。空白未填过的面板字段会保留默认值/校验报错，不会静默变成 0。
-- 服务名：`geocode`（地名/坐标互查）、`satellite`（卫星/航拍）、`streetview`（街景/全景）、`road`（路网/矢量瓦片）、`terrain`（高程/地形）、`reverse_image`（以图搜图）、`web_search`（联网搜索/抓取）、`other`。五个数据工具调用时自动 acquire 对应服务 1 次；内置 `web_search`/`web_fetch` 仍由模型手动 acquire `web_search`。
+- 服务名：`geocode`（地名/坐标互查）、`satellite`（卫星/航拍）、`streetview`（街景/全景）、`road`（路网/矢量瓦片）、`terrain`（高程/地形）、`reverse_image`（以图搜图）、`web_search`（联网搜索/抓取）、`other`。五个数据工具和 `tuxun_reverse_image` 调用时自动 acquire 对应服务 1 次；内置 `web_search`/`web_fetch` 仍由模型手动 acquire `web_search`。
 - 实际免费 Key 的额度与默认 500 不同时：注册后把对应服务的 `dailyLimit` 改成真实每日免费额度，重启插件。单图上限自动按 `floor(dailyLimit × perImageFraction)` 计算。
 
 流程：
@@ -116,7 +117,7 @@
 - **persona 搜索决策树（0.3.0 新增）**：按检索强度行动；知识库弱/无命中或需最新事实时，直接使用现有 `web_search` / `web_fetch`（Bing、百度、站内 `site:`）外搜，不另造搜索工具、不反复刷本地库。
 - **tool-fs**：只读（`read`、`readImage`），用于看用户给的本地图片路径；不能写文件或改代码。
 - **tool-web**：联网搜索与网页抓取。
-- **tool-tuxun-knowledge**：本插件十个工具（知识库 3 + 账本 + 配额 + 地名/路网/地形/卫星/街景 5）；工具结果附带当前图片的时间预算提醒（`tuxun_ledger export` 除外），证据账本封案会结束当前图计时。
+- **tool-tuxun-knowledge**：本插件 11 个工具（知识库 3 + 账本 + 配额 + 地名/路网/地形/卫星/街景 5 + 反图搜）；工具结果附带当前图片的时间预算提醒（`tuxun_ledger export` 除外），证据账本封案会结束当前图计时。
 - **compaction-basic + command-compact**：长对话压缩。
 
 ## 数据来源与更新
@@ -135,7 +136,8 @@
   - 地形：未填 Key 时为 Open-Meteo Elevation API（约 90 米全球格网）；填 OpenTopography Key 后，半幅 ≤10 km 优先 COP30（Copernicus GLO-30，30 米 DSM，AAIGrid 最近格点取值），失败/配额闸门拒绝时回退 Open-Meteo。仅辅助判断山势/坡度/谷地，不是测绘级，也不能测楼高或判断山在视野哪侧。AWS S3 的 `copernicus-dem-30m` COG 直读尚未接入，仍需 COG 解码器。
   - 卫星：Esri World Imagery `export` 接口，按 bbox 输出 PNG；清晰度与拍摄日期随地区变化，仅定位核对，再分发要核对 Esri 署名与条款。
   - 街景：KartaView `https://api.kartaview.org/2.0/photo/` 众包照片，覆盖稀疏且可能较旧；不是 Google 街景，也不保证连续可移动。图片优先取 `imageLthUrl`（实测 `imageProcUrl` 对部分照片 HTTP 500），失败在同一次配额内回退 `imageThUrl`/`imageProcUrl`；车牌/人脸可能模糊，披露保留照片 id/sequence 线索。
-  - 反向图搜与 Mapillary（免费 token，需账号）仍未接入；没有对应工具时提示词要求模型如实说明。
+  - 反向图搜（0.10.0）：`tuxun_reverse_image` → 本机无头 Chrome/Edge 打开发百度识图首页取 ACS 令牌（`Acs-Token`、`sdkParams`、Cookie）→ multipart 上传 `graph.baidu.com/upload` → 解析结果页 `window.cardData`（识别实体、`same` 同源卡片、`simipic.firstUrl`）→ 可选读取 `pcsimi` 相似图片接口。需要本机 Chrome/Edge（可用 `DSH_TUXUN_BROWSER` 指定）与 Node 22+ 全局 WebSocket；只用于取令牌，不通过浏览器上传图片。图片会发给百度第三方，仅上传答题需要的裁剪图；共享出口 IP 可能触发百度安全验证，失败不退本次配额，不要立即原样重试。`scripts/reverse-image-smoke.mjs` 真联网实测识别到“埃菲尔铁塔”并读到同图源/相似页面。
+  - Mapillary（免费 token，需账号）仍未接入；没有对应工具时提示词要求模型如实说明。
 - 更新命令（在插件目录）：
 
 ```bash
@@ -161,8 +163,8 @@ dsh plugin --profile desktop add "link:C:/Users/yifen/Desktop/project/应用项�
 node scripts/selftest.mjs
 ```
 
-预期 `ok: true`，当前基线：`docs: 262`、`readable: 253`、`unavailable: 9`、十个工具、`commands: ["tuxun"]`、`searchChecks {modes:["smart","all","phrase","regex","title"], fuzzyQuality:"strong", weakFallback:true}`、`quotaChecks {perImageBase:50, approvedExtra:1, dailyUsed:51, dailyLimit:500, imageLimit:10}`、`ledgerChecks {hypotheses:4, evidence:2}`、`geoChecks {tools:五件套, autoReserved:[geocode,geocode,road,terrain,satellite,streetview], satelliteSaved:true, streetSaved:true}`、`panelChecks {saved:12, routeGet:200, routePost:200, routeRefused:400}`、`timeChecks {defaultPerImageMinutes:15, defaultDailyMinutes:180, warnPercent:80, perImageGateSeconds:60, dailyGateSeconds:60, usageAfterDenied:1, usageAfterRelax:2, serviceDisabledRefused:true, finishClearsActive:true}`。自检使用独立临时状态目录和临时策略文件并在结束后删除；真正运行仍读写 `data/`。
-真实联网冒烟（不占用户额度，用临时状态目录，会真实访问五个免 Key 数据源并删除临时图片）：
+预期 `ok: true`，当前基线：`docs: 262`、`readable: 253`、`unavailable: 9`、十一个工具（含 `tuxun_reverse_image`）、`commands: ["tuxun"]`、`searchChecks {modes:["smart","all","phrase","regex","title"], fuzzyQuality:"strong", weakFallback:true}`、`quotaChecks {perImageBase:50, approvedExtra:1, dailyUsed:51, dailyLimit:500, imageLimit:10}`、`ledgerChecks {hypotheses:4, evidence:2}`、`geoChecks {tools:五件套, autoReserved:[geocode,geocode,road,terrain,satellite,streetview], satelliteSaved:true, streetSaved:true}`、`panelChecks {saved:12, routeGet:200, routePost:200, routeRefused:400}`、`timeChecks {defaultPerImageMinutes:15, defaultDailyMinutes:180, warnPercent:80, perImageGateSeconds:60, dailyGateSeconds:60, usageAfterDenied:1, usageAfterRelax:2, serviceDisabledRefused:true, finishClearsActive:true}`。自检还会用 mock 验证反图搜上传/结果页/相似接口、自动预占、参数无效不联网不预占、服务停用不取令牌。自检使用独立临时状态目录和临时策略文件并在结束后删除；真正运行仍读写 `data/`。
+真实联网冒烟（不占用户额度，用临时状态目录；地理数据冒烟会真实访问五个免 Key 数据源并删除临时图片）：
 
 ```bash
 node scripts/geodata-smoke.mjs
@@ -170,10 +172,18 @@ node scripts/geodata-smoke.mjs
 
 2026-12-19 实测六项全部 `ok: true`（地名搜索、反查、地形、路网约 11 秒、卫星、KartaView 街景），配额临时账本显示一次图片任务内 `geocode:2, road:1, terrain:1, satellite:1, streetview:1`，证明自动预占实际生效。网络服务可能变动，失败时按工具提示如实说明，不要编造。
 
+反图搜真实联网冒烟（会启动一次本机无头浏览器取令牌，并把测试图上传百度识图；只消耗临时状态的 `reverse_image` 1 次，不写用户账本）：
+
+```bash
+node scripts/reverse-image-smoke.mjs "C:/path/to/small-test.jpg"
+```
+
+2026-12-19 20:36 实测上传成功，识别出“埃菲尔铁塔”，并返回同源卡片与相似图片页面。百度可能限流/要求验证；该冒烟失败时先看输出里的 HTTP/风控说明，不要刷。
+
 ### 目录结构
 
 ```text
-src/index.js        工具定义与注册（5 个工具）、结果排版（含检索强度/外搜建议）
+src/index.js        工具定义与注册（11 个工具）、结果排版（含检索强度/外搜建议）
 src/config-route.js Host 端同源配置 GET/POST 路由（只在 uiOnly 根行启用）
 src/knowledge.js    5 种检索模式、质量评估、别名扩展、文章读取、目录浏览
 src/commands.js     `/tuxun` 斜杠命令（速查/读文/目录/状态）
@@ -181,6 +191,7 @@ src/ledger.js       证据账本（本地文件）
 src/quota.js        配额与墙钟时间预算闸门（本地文件），含策略读取、校验、原子保存、时间快照
 src/storage.js      状态路径、原子写入、按文件串行
 src/geodata.js      五个免 Key 外部地理数据工具（自动预占配额、下载图到临时目录、解析排版）
+src/reverse-image.js 百度识图反图搜（无头浏览器取 ACS 令牌、上传、解析 cardData/pcsimi）
 client.js           手写浏览器模块（无构建）：左侧栏「图寻参数」入口与配置页
 data/catalog.json   语雀完整目录树
 data/knowledge.json 同步下的文档正文与元数据
@@ -190,6 +201,7 @@ data/quota-policy.json      每日/单图配额策略、时间预算、服务开
 scripts/sync-yuque.mjs      语雀公开接口同步器
 scripts/selftest.mjs        离线自检
 scripts/geodata-smoke.mjs   联网冒烟（临时状态，不占用户配额）
+scripts/reverse-image-smoke.mjs 反图搜联网冒烟（临时状态，不占用户配额）
 cordis.patch.yml    「图寻模式」预设声明与提示词
 docs/               前期研究方案与设计文档
 ```
@@ -197,8 +209,8 @@ docs/               前期研究方案与设计文档
 ## 已知边界
 
 - 证据账本只做结构化记录和计数展示，不自动计算概率、不替模型做最终定位；结果质量取决于证据是否诚实、完整。
-- 配额和时间预算约束经 `tuxun_quota acquire` 或五个数据工具内置 acquire 的调用；内置 `web_search`/`web_fetch` 仍靠提示词要求手动 acquire，不在传输层拦截（协作式，不是安全强制）。默认每日 500 次是本地预算假设，不是任何特定免费 API 的官方额度，也无公开服务 SLA；数据源限流、超时、失效或覆盖缺口要如实报告，失败不退额度以防重试烧额度。时间预算只在新 acquire 时检查，不会中止已发请求或模型生成；按墙钟计时，不按模型 token 或真实算力成本计费。
-- 0.6.0 已接入五个免 Key 取数工具；仍未接反向图搜、Mapillary（需要免费 token）或付费商业 API。卫星/街景保存到系统临时目录（默认 `os.tmpdir()/dsh-tuxun-artifacts`，可用 `DSH_TUXUN_ARTIFACT_DIR` 覆盖）；是否长期保留和再分发请核对各数据源条款。工具层自动预占已离线/真实冒烟验证，但新版本需重启 DSH 后才进入运行中的会话。
+- 配额和时间预算约束经 `tuxun_quota acquire`、五个数据工具或 `tuxun_reverse_image` 内置 acquire 的调用；内置 `web_search`/`web_fetch` 仍靠提示词要求手动 acquire，不在传输层拦截（协作式，不是安全强制）。默认每日 500 次是本地预算假设，不是任何特定免费 API 的官方额度，也无公开服务 SLA；数据源限流、超时、失效或覆盖缺口要如实报告，失败不退额度以防重试烧额度。时间预算只在新 acquire 时检查，不会中止已发请求或模型生成；按墙钟计时，不按模型 token 或真实算力成本计费。
+- 0.6.0 已接入五个免 Key 取数工具；0.10.0 已接百度识图反向图搜（依赖本机 Chrome/Edge 取令牌，不是官方开放 API，百度页面结构/风控可能变化）。Mapillary（需要免费 token）或付费商业 API 仍未接入。卫星/街景保存到系统临时目录（默认 `os.tmpdir()/dsh-tuxun-artifacts`，可用 `DSH_TUXUN_ARTIFACT_DIR` 覆盖）；是否长期保留和再分发请核对各数据源条款。工具层自动预占已离线/真实冒烟验证，但新版本需重启 DSH 后才进入运行中的会话。
 - `total` 是候选篇数（命中查询任一词即计入），不是精确相关度；模糊别名只覆盖预置同义说法，没命中的长句可拆成短词。检索强度是按命中位置与词项权重算的启发式标签，不是模型置信度。
 - `regex` 只做本地正则扫描（上限 160 字符、逐篇最多计数 50 次），复杂正则可能较慢；`phrase` 是规范化后的连续子串，不跨标点/换行。`all` 对无空格长句较严格，建议用空格分隔关键词。
 - `/tuxun` 依赖界面组合了 `commands` 注册表；是否显示在手机/触手菜单由此决定。命令不能被模型调用（它是面向用户的斜杠命令），离线自检只验证了注册和 handler，未做真实 UI 点击验收。
