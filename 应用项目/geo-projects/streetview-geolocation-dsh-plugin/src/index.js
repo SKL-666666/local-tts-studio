@@ -10,8 +10,8 @@ import {
   getLedger, openCase, updateEvidence, updateHypothesis,
 } from './ledger.js'
 import {
-  QuotaError, acquireQuota, approveQuota, formatAcquireResult, formatApproveResult,
-  formatQuotaStatus, formatStartResult, getQuotaStatus, startImage,
+  QuotaError, acquireQuota, approveQuota, currentTimeNotice, finishImage, formatAcquireResult,
+  formatApproveResult, formatFinishResult, formatQuotaStatus, formatStartResult, getQuotaStatus, startImage,
 } from './quota.js'
 
 export const name = 'dsh-tuxun-knowledge'
@@ -38,6 +38,12 @@ function makeTool({ name, description, properties = {}, required = [], execute }
       return execute(args ?? {})
     },
   }
+}
+
+/** 给对话里的模型附上墙钟时间预算提醒；`tuxun_ledger export` 等结构化 JSON 不经过这里。 */
+async function withTimeNotice(text) {
+  const notice = await currentTimeNotice()
+  return notice ? `${text}\n\n${notice}` : text
 }
 
 function formatSearch(result, limit) {
@@ -159,7 +165,7 @@ const searchTool = makeTool({
     const limit = Math.max(1, Math.min(10, Math.trunc(args.limit ?? 5)))
     const mode = args.mode ? String(args.mode) : 'smart'
     const result = await searchKnowledge(String(args.query), { limit, mode })
-    return formatSearch(result, limit)
+    return withTimeNotice(formatSearch(result, limit))
   },
 })
 
@@ -174,7 +180,7 @@ const readTool = makeTool({
   required: ['ref'],
   async execute(args) {
     const result = await readArticle(String(args.ref), { offset: args.offset, limit: args.limit })
-    return formatRead(result, String(args.ref))
+    return withTimeNotice(formatRead(result, String(args.ref)))
   },
 })
 
@@ -187,7 +193,7 @@ const catalogTool = makeTool({
   },
   async execute(args) {
     const result = await browseCatalog({ query: String(args.query ?? ''), limit: args.limit })
-    return formatCatalog(result)
+    return withTimeNotice(formatCatalog(result))
   },
 })
 
@@ -238,7 +244,14 @@ async function runLedger(args) {
     }
     case 'close': {
       const closed = await closeCase({ summary: args.summary })
-      return `${formatLedger(closed)}\n\n案件已封存。`}
+      let timerNote = ''
+      try {
+        const ended = await finishImage()
+        if (ended) timerNote = `\n本图配额计时已结束：${ended.imageId}。`
+      } catch (err) {
+        timerNote = `\n（提示：本图配额计时未结束：${err?.message ?? err}）`
+      }
+      return `${formatLedger(closed)}\n\n案件已封存。${timerNote}`}
     default:
       throw new LedgerError(`未知 action “${args.action}”。可用：status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / close`)
   }
@@ -259,8 +272,10 @@ async function runQuota(args) {
       return formatApproveResult(await approveQuota({
         service: args.service, units: args.units ?? 1, note: args.note, imageId: args.imageId,
       }))
+    case 'finish_image':
+      return formatFinishResult(await finishImage({ imageId: args.imageId }))
     default:
-      throw new QuotaError(`未知 action “${args.action}”。可用：status / start_image / acquire / approve`)
+      throw new QuotaError(`未知 action “${args.action}”。可用：status / start_image / acquire / approve / finish_image`)
   }
 }
 
@@ -292,7 +307,10 @@ const ledgerTool = makeTool({
   required: ['action'],
   async execute(args) {
     try {
-      return await runLedger(args)
+      const output = await runLedger(args)
+      // 结构化导出保持纯 JSON；其它结果附带当前图片时间预算提醒。
+      if (String(args.action ?? 'status').trim().toLowerCase() === 'export') return output
+      return await withTimeNotice(output)
     } catch (err) {
       if (err instanceof LedgerError || err instanceof QuotaError) return `无法执行：${err.message}`
       throw err
@@ -302,9 +320,9 @@ const ledgerTool = makeTool({
 
 const quotaTool = makeTool({
   name: 'tuxun_quota',
-  description: '图寻模式的配额闸门。{action:"status"} 查看今天图片任务、各外部数据/搜索服务的本地额度与当前图已用量；{action:"start_image",title} 新开一张图片任务（受每天 10 张图片限制）；{action:"acquire",service,units,purpose} 在实际发外部请求前预占额度（获取失败不退）；{action:"approve",service,units,note} 仅在用户于对话中明确同意超额后登记，note 写用户同意的原话。默认每日 500 次/服务、每图每服务 ≤ 当日额度的 10%（500→50 次）。规则：凡发出会消耗免费 API 额度的外部数据/搜索查询（卫星、街景、路网、地形、以图搜图、联网搜索等），必须先 acquire 且 allowed；被拒时（approval_required/daily_limit_exhausted）停下向用户说明并取得明确同意，不得自行 approve、不得绕过工具直接狂调；同参数结果缓存，不拿重试刷额度。这是本地预算闸门，不是 API 服务端配额或防篡改审计。',
+  description: '图寻模式的配额闸门。{action:"status"} 查看今天图片任务、各外部数据/搜索服务的本地额度、当前图已用量和墙钟时间预算；{action:"start_image",title} 新开一张图片任务（受每天 10 张图片限制，自动结束上一张计时）；{action:"acquire",service,units,purpose} 在实际发外部请求前预占额度（获取失败不退）；{action:"approve",service,units,note} 仅在用户于对话中明确同意超额后登记，note 写用户同意的原话；{action:"finish_image"} 提前结束当前图计时（通常由 tuxun_ledger close 自动完成）。默认每日 500 次/服务、每图每服务 ≤ 当日额度的 10%（500→50 次）。时间预算默认单图 15 分钟、每日累计 180 分钟（从开案到封案的墙钟时间）；达到时 acquire 会被拒（reason=per_image_time_exhausted / daily_time_exhausted）且不扣额度，除非用户在「图寻参数」关闭到点闸门或提高预算。服务可被用户停用（reason=service_disabled）。规则：凡发出会消耗免费 API 额度的外部数据/搜索查询（卫星、街景、路网、地形、以图搜图、联网搜索等），必须先 acquire 且 allowed；被拒时（approval_required/daily_limit_exhausted/service_disabled/时间预算到点）停下向用户说明，不得自行 approve、不得绕过工具直接狂调；同参数结果缓存，不拿重试刷额度。这是本地预算闸门，不是 API 服务端配额或防篡改审计。',
   properties: {
-    action: { type: 'string', description: 'status / start_image / acquire / approve', enum: ['status', 'start_image', 'acquire', 'approve'] },
+    action: { type: 'string', description: 'status / start_image / acquire / approve / finish_image', enum: ['status', 'start_image', 'acquire', 'approve', 'finish_image'] },
     service: { type: 'string', description: '服务名：satellite / streetview / road / terrain / reverse_image / web_search / other' },
     units: { type: 'number', description: '本次 acquire 要预占几次额度（正整数，默认 1）；approve 时为额外批准几次' },
     purpose: { type: 'string', description: '用途（如“核对路口形状”“切卫星切片”）' },
@@ -315,7 +333,10 @@ const quotaTool = makeTool({
   required: ['action'],
   async execute(args) {
     try {
-      return await runQuota(args)
+      const action = String(args.action ?? 'status').trim().toLowerCase()
+      const output = await runQuota(args)
+      if (action === 'status') return output
+      return await withTimeNotice(output)
     } catch (err) {
       if (err instanceof LedgerError || err instanceof QuotaError) return `无法执行：${err.message}`
       throw err

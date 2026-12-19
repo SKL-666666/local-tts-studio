@@ -5,14 +5,14 @@
  * 每次运行使用独立的临时状态目录，不读写真实用户的 ~/.dsh-tuxun-state。
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { browseCatalog, openKnowledge, readArticle, searchKnowledge } from '../src/knowledge.js'
 import { CONFIG_PATH, registerConfigRoute } from '../src/config-route.js'
 import * as plugin from '../src/index.js'
-import { QuotaError, readPolicyDocument, savePolicyDocument, validatePolicyDocument } from '../src/quota.js'
+import { QuotaError, getQuotaStatus, readPolicyDocument, savePolicyDocument, validatePolicyDocument } from '../src/quota.js'
 import { stateDir } from '../src/storage.js'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -210,12 +210,16 @@ try {
   assert.equal(await ledger.execute({ action: 'export' }), '当前没有进行中的案件。')
   assert.match(await ledger.execute({ action: 'bogus' }), /未知 action/)
 
-  // 配额：open 已自动登记第 1 张图（img-...-1）；每日 500 次/服务，每图 50 次。
+  // 配额：open 已自动登记第 1 张图（img-...-1），封案会结束该图计时；再显式开配额自检图。
+  // 每日 500 次/服务，每图 50 次。
   // 1) 恰用满本图默认额度 50 → 允许；2) 第 51 次 → 需用户批准，且不扣额度；
   // 3) approve 后第 51 次 → 允许；4) 新图一次要 450 → 超当日 500，拒绝。
   const qStatus0 = await quota.execute({ action: 'status' })
-  assert.match(qStatus0, /今日图片任务：1\/10/)
-  assert.match(qStatus0, /satellite（卫星\/航拍影像，次查询）：今日 0\/500；本图 0\/50/)
+  assert.match(qStatus0, /今日图片任务：1\/10；暂无当前图片/)
+  assert.match(qStatus0, /时间预算：单图 15 分钟；今日 \d+\.\d\/180 分钟/)
+  assert.match(qStatus0, /satellite（卫星\/航拍影像，次查询）：今日 0\/500；本图 —/)
+  assert.match(await quota.execute({ action: 'start_image', title: '配额自检图' }), /今日图片任务已登记：img-\d+-2《配额自检图》（2\/10）/)
+  assert.match(await quota.execute({ action: 'status' }), /satellite（卫星\/航拍影像，次查询）：今日 0\/500；本图 0\/50/)
   assert.match(await quota.execute({ action: 'acquire', service: 'streetview', units: 50, purpose: '自检用满单图额度' }), /配额允许/)
   const denied = await quota.execute({ action: 'acquire', service: 'streetview', units: 1, purpose: '自检超额' })
   assert.match(denied, /配额闸门暂停/)
@@ -227,11 +231,11 @@ try {
   assert.match(approvedCall, /配额允许/)
   assert.match(approvedCall, /本图 51\/50\+已批 1/)
   assert.match(await quota.execute({ action: 'acquire', service: 'mystery', units: 1 }), /未知服务/)
-  assert.match(await quota.execute({ action: 'start_image', title: '第二张' }), /今日图片任务已登记/)
+  assert.match(await quota.execute({ action: 'start_image', title: '第二张' }), /今日图片任务已登记：img-\d+-3《第二张》（3\/10）/)
   const dailyDenied = await quota.execute({ action: 'acquire', service: 'streetview', units: 450 })
   assert.match(dailyDenied, /今日总额度不足/)
   assert.match(dailyDenied, /今日已用 51\/500/)
-  for (let i = 3; i <= 10; i++) assert.match(await quota.execute({ action: 'start_image', title: `占位图 ${i}` }), /已登记/)
+  for (let i = 4; i <= 10; i++) assert.match(await quota.execute({ action: 'start_image', title: `占位图 ${i}` }), /已登记/)
   const overImages = await quota.execute({ action: 'start_image', title: '第十一张' })
   assert.match(overImages, /配额拒绝：今日图片任务已达上限 10\/10/)
   assert.match(await quota.execute({ action: 'bogus' }), /无法执行：未知 action/)
@@ -241,7 +245,7 @@ try {
   const quotaDisk = JSON.parse(await readFile(path.join(tempState, 'quota.json'), 'utf8'))
   assert.equal(quotaDisk.usage.streetview, 51)
   assert.equal(quotaDisk.images.length, 10)
-  assert.equal(quotaDisk.imageUsage[quotaDisk.images[0].id].streetview, 51)
+  assert.equal(quotaDisk.imageUsage[quotaDisk.images[1].id].streetview, 51)
   const ledgerDisk = JSON.parse(await readFile(path.join(tempState, 'ledger.json'), 'utf8'))
   assert.equal(ledgerDisk.cases.length, 1)
   assert.equal(ledgerDisk.cases[0].status, 'closed')
@@ -251,11 +255,23 @@ try {
   const originalPolicy = JSON.parse(await readFile(path.join(root, 'data', 'quota-policy.json'), 'utf8'))
   process.env.DSH_TUXUN_POLICY_FILE = path.join(tempState, 'quota-policy.json')
   assert.equal(validatePolicyDocument(originalPolicy).dailyImageLimit, 10)
+  assert.equal(validatePolicyDocument(originalPolicy).perImageTimeMinutes, 15)
+  assert.equal(validatePolicyDocument(originalPolicy).dailyTimeMinutes, 180)
+  assert.equal(validatePolicyDocument(originalPolicy).timeWarnPercent, 80)
+  assert.equal(validatePolicyDocument(originalPolicy).enforceTimeBudget, true)
+  assert.equal(validatePolicyDocument(originalPolicy).services.satellite.enabled, true)
   assert.throws(() => validatePolicyDocument({ ...originalPolicy, dailyImageLimit: 0 }), QuotaError)
   assert.throws(() => validatePolicyDocument({ ...originalPolicy, timezone: 'Not/A_Zone' }), /IANA 时区/)
   assert.throws(() => validatePolicyDocument({ ...originalPolicy, services: { 'bad name': { dailyLimit: 1 } } }), /服务名/)
   assert.throws(() => validatePolicyDocument({ ...originalPolicy, services: { satellite: { dailyLimit: 0 } } }), /dailyLimit/)
   assert.throws(() => validatePolicyDocument({ ...originalPolicy, perImageFraction: 1.5 }), /perImageFraction/)
+  assert.throws(() => validatePolicyDocument({ ...originalPolicy, perImageTimeMinutes: 0 }), /perImageTimeMinutes/)
+  assert.throws(() => validatePolicyDocument({ ...originalPolicy, dailyTimeMinutes: 1441 }), /dailyTimeMinutes/)
+  assert.throws(() => validatePolicyDocument({ ...originalPolicy, timeWarnPercent: 49 }), /timeWarnPercent/)
+  assert.throws(() => validatePolicyDocument({ ...originalPolicy, enforceTimeBudget: 'yes' }), /enforceTimeBudget/)
+  assert.throws(() => validatePolicyDocument({
+    ...originalPolicy, services: { satellite: { dailyLimit: 1, enabled: 'no' } },
+  }), /enabled/)
   const savedPolicy = await savePolicyDocument({
     ...originalPolicy, dailyImageLimit: 11, perImageFraction: 0.2, note: '面板自检',
   })
@@ -304,6 +320,69 @@ try {
   disposeConfigRoute()
   delete process.env.DSH_TUXUN_POLICY_FILE
 
+  // ---- 时间预算 / 到点闸门 / 服务停用 / finish_image（隔离策略与状态文件） ----
+  const timeState = path.join(tempState, 'time-state')
+  const timePolicyFile = path.join(tempState, 'time-policy.json')
+  await writeFile(timePolicyFile, JSON.stringify({
+    ...originalPolicy, perImageTimeMinutes: 1, dailyTimeMinutes: 2, timeWarnPercent: 80, enforceTimeBudget: true,
+  }))
+  process.env.DSH_TUXUN_STATE_DIR = timeState
+  process.env.DSH_TUXUN_POLICY_FILE = timePolicyFile
+  const tq = registered.get('tuxun_quota')
+  const timeStarted = await tq.execute({ action: 'start_image', title: '时间预算自检' })
+  assert.match(timeStarted, /今日图片任务已登记：img-\d+-1《时间预算自检》（1\/10）/)
+  assert.match(timeStarted, /时间预算：本图已用 0\.0\/1 分钟/)
+  const timeQuotaFile = path.join(timeState, 'quota.json')
+  let timeQuotaDisk = JSON.parse(await readFile(timeQuotaFile, 'utf8'))
+  timeQuotaDisk.images[0].startedAt = new Date(Date.now() - 50_000).toISOString()
+  await writeFile(timeQuotaFile, JSON.stringify(timeQuotaDisk, null, 2))
+  const warningStatus = await tq.execute({ action: 'status' })
+  assert.match(warningStatus, /本图已用 0\.[5-9]\/1 分钟/)
+  assert.match(warningStatus, /时间预算接近上限/)
+  assert.match(await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '到点前允许' }), /配额允许/)
+  timeQuotaDisk = JSON.parse(await readFile(timeQuotaFile, 'utf8'))
+  assert.equal(timeQuotaDisk.usage.road, 1)
+  timeQuotaDisk.images[0].startedAt = new Date(Date.now() - 61_000).toISOString()
+  await writeFile(timeQuotaFile, JSON.stringify(timeQuotaDisk, null, 2))
+  const timeDenied = await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '到点后拒绝' })
+  assert.match(timeDenied, /配额闸门暂停（时间预算到点）/)
+  assert.match(timeDenied, /尚未扣额度、也未发请求/)
+  assert.match(timeDenied, /【本图时间预算到点】/)
+  timeQuotaDisk = JSON.parse(await readFile(timeQuotaFile, 'utf8'))
+  assert.equal(timeQuotaDisk.usage.road, 1, '时间到点被拒不扣额度')
+  const searchWithBudget = await registered.get('tuxun_kb_search').execute({ query: '日本 电线杆', limit: 1 })
+  assert.match(searchWithBudget, /时间预算：本图已用/)
+  assert.match(searchWithBudget, /【本图时间预算到点】/)
+  const beforeDaily = await readPolicyDocument()
+  await savePolicyDocument({ ...beforeDaily, perImageTimeMinutes: 3, dailyTimeMinutes: 1 })
+  const dailyTimeDenied = await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '每日到点拒绝' })
+  assert.match(dailyTimeDenied, /配额闸门暂停（今日时间预算到点）/)
+  assert.match(dailyTimeDenied, /今日累计已用 1\.0\/1 分钟/)
+  const beforeRelax = await readPolicyDocument()
+  await savePolicyDocument({ ...beforeRelax, enforceTimeBudget: false })
+  assert.match(await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '关闭闸门仅提醒' }), /配额允许/)
+  const beforeDisable = await readPolicyDocument()
+  await savePolicyDocument({
+    ...beforeDisable,
+    services: { ...beforeDisable.services, road: { ...beforeDisable.services.road, enabled: false } },
+  })
+  const disabledOut = await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '停用服务不扣' })
+  assert.match(disabledOut, /已停用；未扣额度、未发请求/)
+  assert.match(disabledOut, /【今日时间预算到点·仅提醒】/)
+  let timeAfter = await getQuotaStatus()
+  assert.equal(timeAfter.services.road.usedToday, 2)
+  assert.equal(timeAfter.timeBudget.enforce, false)
+  assert.equal(timeAfter.services.road.enabled, false)
+  assert.match(await tq.execute({ action: 'finish_image' }), /本图计时已结束/)
+  assert.match(await tq.execute({ action: 'finish_image' }), /没有正在计时的图片任务/)
+  timeAfter = await getQuotaStatus()
+  assert.equal(timeAfter.activeImage, null)
+  assert.equal(timeAfter.timeBudget.active, false)
+  timeQuotaDisk = JSON.parse(await readFile(timeQuotaFile, 'utf8'))
+  assert.ok(timeQuotaDisk.images[0].endedAt, 'finish_image 应写入 endedAt')
+  process.env.DSH_TUXUN_STATE_DIR = tempState
+  delete process.env.DSH_TUXUN_POLICY_FILE
+
   console.log(JSON.stringify({
     ok: true,
     docs: kb.docs.length,
@@ -320,6 +399,11 @@ try {
     quotaChecks: { perImageBase: 50, approvedExtra: 1, dailyUsed: 51, dailyLimit: 500, imageLimit: 10 },
     ledgerChecks: { hypotheses: exported.hypotheses.length, evidence: exported.evidence.length },
     panelChecks: { saved: 12, routeGet: got.status, routePost: posted.status, routeRefused: refused.status },
+    timeChecks: {
+      defaultPerImageMinutes: 15, defaultDailyMinutes: 180, warnPercent: 80,
+      perImageGateSeconds: 60, dailyGateSeconds: 60, usageAfterDenied: 1, usageAfterRelax: 2,
+      serviceDisabledRefused: true, finishClearsActive: true,
+    },
   }))
 } finally {
   await rm(tempState, { recursive: true, force: true })

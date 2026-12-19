@@ -5,14 +5,15 @@
  * - 每天最多 10 张图片任务；
  * - 每张图对每个服务的调用上限 = floor(该服务 dailyLimit × perImageFraction)；
  * - 超过单图上限必须由用户明确同意，先登记 approve 才能继续 acquire；
- * - 当日总消耗绝不超过 dailyLimit。
+ * - 当日总消耗绝不超过 dailyLimit；
+ * - 单图 / 每日时间预算按墙钟累计（开案到封案），达到预算后由闸门阻止新的 acquire。
  *
  * 插件自己接入的外部请求必须先 await acquireQuota(...)，allowed=false 时不发请求。
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { dayKey, nowIso, withState } from './storage.js'
+import { dayKey, nowIso, readState, withState } from './storage.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 export const POLICY_FILE = path.resolve(HERE, '..', 'data', 'quota-policy.json')
@@ -58,6 +59,14 @@ export function validatePolicyDocument(raw) {
   const fraction = Number(raw.perImageFraction)
   if (!Number.isInteger(dailyImageLimit) || dailyImageLimit < 1 || dailyImageLimit > 10000) throw new QuotaError('quota-policy.json：dailyImageLimit 必须是 1–10000 的整数')
   if (!(fraction > 0 && fraction <= 1)) throw new QuotaError('quota-policy.json：perImageFraction 必须在 (0, 1]')
+  const perImageTimeMinutes = raw.perImageTimeMinutes === undefined ? 15 : Number(raw.perImageTimeMinutes)
+  const dailyTimeMinutes = raw.dailyTimeMinutes === undefined ? 180 : Number(raw.dailyTimeMinutes)
+  const timeWarnPercent = raw.timeWarnPercent === undefined ? 80 : Number(raw.timeWarnPercent)
+  const enforceTimeBudget = raw.enforceTimeBudget === undefined ? true : raw.enforceTimeBudget
+  if (!Number.isInteger(perImageTimeMinutes) || perImageTimeMinutes < 1 || perImageTimeMinutes > 240) throw new QuotaError('quota-policy.json：perImageTimeMinutes 必须是 1–240 的整数（分钟）')
+  if (!Number.isInteger(dailyTimeMinutes) || dailyTimeMinutes < 1 || dailyTimeMinutes > 1440) throw new QuotaError('quota-policy.json：dailyTimeMinutes 必须是 1–1440 的整数（分钟）')
+  if (!Number.isInteger(timeWarnPercent) || timeWarnPercent < 50 || timeWarnPercent > 100) throw new QuotaError('quota-policy.json：timeWarnPercent 必须是 50–100 的整数（百分比）')
+  if (typeof enforceTimeBudget !== 'boolean') throw new QuotaError('quota-policy.json：enforceTimeBudget 必须是 true 或 false')
   if (!raw.services || typeof raw.services !== 'object' || Array.isArray(raw.services)) throw new QuotaError('quota-policy.json：services 必须为对象')
   const services = {}
   for (const [rawKey, value] of Object.entries(raw.services)) {
@@ -69,12 +78,17 @@ export function validatePolicyDocument(raw) {
     const label = String(value.label ?? key).trim() || key
     const unit = String(value.unit ?? '次').trim() || '次'
     if (label.length > 60 || unit.length > 20) throw new QuotaError(`quota-policy.json：服务 ${key} 的 label/unit 过长`)
-    services[key] = { ...value, label, unit, dailyLimit }
+    const enabled = value.enabled === undefined ? true : value.enabled
+    if (typeof enabled !== 'boolean') throw new QuotaError(`quota-policy.json：服务 ${key} 的 enabled 必须是 true 或 false`)
+    services[key] = { ...value, label, unit, dailyLimit, enabled }
   }
   if (!Object.keys(services).length) throw new QuotaError('quota-policy.json：没有配置任何服务')
   const note = String(raw.note ?? '')
   if (note.length > 2000) throw new QuotaError('quota-policy.json：note 不能超过 2000 字')
-  return { timezone: tz, dailyImageLimit, fraction, services, note }
+  return {
+    timezone: tz, dailyImageLimit, fraction, services, note,
+    perImageTimeMinutes, dailyTimeMinutes, timeWarnPercent, enforceTimeBudget,
+  }
 }
 
 /**
@@ -88,6 +102,10 @@ export async function savePolicyDocument(raw) {
     timezone: policy.timezone,
     dailyImageLimit: policy.dailyImageLimit,
     perImageFraction: policy.fraction,
+    perImageTimeMinutes: policy.perImageTimeMinutes,
+    dailyTimeMinutes: policy.dailyTimeMinutes,
+    timeWarnPercent: policy.timeWarnPercent,
+    enforceTimeBudget: policy.enforceTimeBudget,
     note: policy.note,
     services: policy.services,
   }
@@ -140,6 +158,8 @@ function normalizeUnits(value, label = 'units') {
 
 function createImage(state, policy, title) {
   if (state.images.length >= policy.dailyImageLimit) return null
+  const previous = state.images.find(i => i.id === state.activeImageId)
+  if (previous && !previous.endedAt) previous.endedAt = nowIso()
   const seq = state.images.length + 1
   const id = `img-${String(state.day).replace(/-/g, '')}-${seq}`
   const image = { id, title: String(title ?? '').trim() || `图片任务 ${seq}`, startedAt: nowIso() }
@@ -161,6 +181,91 @@ function currentImage(state, requestedId) {
   return state.images.find(i => i.id === state.activeImageId) ?? null
 }
 
+function elapsedMs(startedAt, endedAt, nowMs) {
+  const start = Date.parse(startedAt)
+  if (!Number.isFinite(start)) return 0
+  const rawEnd = endedAt ? Date.parse(endedAt) : nowMs
+  const end = Math.min(Number.isFinite(rawEnd) ? rawEnd : nowMs, nowMs)
+  return Math.max(0, end - start)
+}
+
+/** 纯函数：计算当前图片 / 今日的墙钟时间预算快照，供状态面板与 acquire 闸门共用。 */
+export function timeBudgetSnapshot(state, policy, nowMs = Date.now()) {
+  const active = currentImage(state, state.activeImageId)
+  const perImageMinutes = policy.perImageTimeMinutes
+  const dailyMinutes = policy.dailyTimeMinutes
+  const warnPercent = policy.timeWarnPercent
+  const perImageLimitSeconds = perImageMinutes * 60
+  const dailyLimitSeconds = dailyMinutes * 60
+  const perImageUsedMs = active ? elapsedMs(active.startedAt, null, nowMs) : 0
+  const perImageUsedSeconds = Math.floor(perImageUsedMs / 1000)
+  let dailyUsedMs = 0
+  for (const image of state.images) {
+    if (image.id === state.activeImageId) continue
+    dailyUsedMs += elapsedMs(image.startedAt, image.endedAt ?? image.startedAt, nowMs)
+  }
+  dailyUsedMs += perImageUsedMs
+  const dailyUsedSeconds = Math.floor(dailyUsedMs / 1000)
+  const perImageRemainingSeconds = active ? Math.max(0, perImageLimitSeconds - perImageUsedSeconds) : perImageLimitSeconds
+  const dailyRemainingSeconds = Math.max(0, dailyLimitSeconds - dailyUsedSeconds)
+  const level = (usedSeconds, limitSeconds) => {
+    if (usedSeconds >= limitSeconds) return 'reached'
+    if (usedSeconds >= limitSeconds * warnPercent / 100) return 'warning'
+    return 'ok'
+  }
+  return {
+    active: Boolean(active),
+    activeImageId: active?.id ?? null,
+    perImageMinutes,
+    dailyMinutes,
+    warnPercent,
+    enforce: policy.enforceTimeBudget,
+    perImageLimitSeconds,
+    dailyLimitSeconds,
+    perImageUsedSeconds,
+    perImageRemainingSeconds,
+    dailyUsedSeconds,
+    dailyRemainingSeconds,
+    perImageLevel: active ? level(perImageUsedSeconds, perImageLimitSeconds) : 'idle',
+    dailyLevel: level(dailyUsedSeconds, dailyLimitSeconds),
+  }
+}
+
+function minutesText(seconds) {
+  return (Math.max(0, seconds) / 60).toFixed(1)
+}
+
+/** 给模型看的单段预算提醒；所有图寻工具输出（ledger export 除外）都会附带当前值。 */
+export function formatTimeNotice(tb) {
+  if (!tb?.active) return ''
+  const head = `时间预算：本图已用 ${minutesText(tb.perImageUsedSeconds)}/${tb.perImageMinutes} 分钟（余 ${minutesText(tb.perImageRemainingSeconds)}）；今日累计 ${minutesText(tb.dailyUsedSeconds)}/${tb.dailyMinutes} 分钟；提醒阈值 ${tb.warnPercent}%；到点闸门${tb.enforce ? '开启' : '关闭（仅提醒）'}。`
+  let action = ''
+  if (tb.perImageLevel === 'reached') {
+    action = tb.enforce
+      ? '【本图时间预算到点】已暂停新的外部查询：停止继续 acquire，用现有证据收束结论（可继续整理账本）；确需加时请用户到左侧栏「图寻参数」提高单图时间预算或关闭到点闸门。'
+      : '【本图时间预算到点·仅提醒】停止新增探索，优先整理证据并给出结论；确需加时请用户到左侧栏「图寻参数」调整。'
+  } else if (tb.dailyLevel === 'reached') {
+    action = tb.enforce
+      ? '【今日时间预算到点】已暂停新的外部查询：停止 acquire，用现有证据收束；确需加时请用户到「图寻参数」提高每日时间预算。'
+      : '【今日时间预算到点·仅提醒】优先收束；确需继续请用户到左侧栏「图寻参数」调整。'
+  } else if (tb.perImageLevel === 'warning' || tb.dailyLevel === 'warning') {
+    action = '【时间预算接近上限】优先核对最关键的缺口，避免无边界的新查询；到点后停止新增外部查询并收束。'
+  }
+  return action ? `${head}\n${action}` : head
+}
+
+/** 只读快照：供每次工具输出附加预算提醒，不创建、不改写状态。 */
+export async function currentTimeNotice() {
+  try {
+    const policy = await loadPolicy()
+    const state = await readState(FILE, INITIAL)
+    if (state.day !== dayKey(new Date(), policy.timezone)) return ''
+    return formatTimeNotice(timeBudgetSnapshot(state, policy, Date.now()))
+  } catch {
+    return ''
+  }
+}
+
 export async function getQuotaStatus() {
   const policy = await loadPolicy()
   const now = new Date()
@@ -175,6 +280,7 @@ export async function getQuotaStatus() {
       services[name] = {
         label: cfg.label ?? name,
         unit: cfg.unit ?? '次',
+        enabled: cfg.enabled !== false,
         dailyLimit: cfg.dailyLimit,
         usedToday: state.usage[name] ?? 0,
         perImageLimit,
@@ -189,10 +295,25 @@ export async function getQuotaStatus() {
       imagesUsed: state.images.length,
       activeImage: active,
       fraction: policy.fraction,
+      timeBudget: timeBudgetSnapshot(state, policy),
       note: policy.note,
       services,
       auditsToday: state.audit.length,
     }
+  })
+}
+
+/** 封案时结束当前图片的墙钟计时；重复调用是幂等的。 */
+export async function finishImage({ imageId } = {}) {
+  const policy = await loadPolicy()
+  const day = dayKey(new Date(), policy.timezone)
+  return withState(FILE, INITIAL, state => {
+    ensureDay(state, day)
+    const image = currentImage(state, imageId)
+    if (!image) return null
+    if (!image.endedAt) image.endedAt = nowIso()
+    if (state.activeImageId === image.id) state.activeImageId = null
+    return { allowed: true, day, imageId: image.id, endedAt: image.endedAt }
   })
 }
 
@@ -217,10 +338,22 @@ export async function acquireQuota({ service: serviceName, units = 1, purpose = 
   const policy = await loadPolicy()
   const { service, cfg } = serviceInfo(policy, serviceName)
   const amount = normalizeUnits(units, 'units')
-  const day = dayKey(new Date(), policy.timezone)
+  const now = new Date()
+  const nowMs = now.getTime()
+  const day = dayKey(now, policy.timezone)
   return withState(FILE, INITIAL, state => {
     ensureDay(state, day)
+    if (!cfg.enabled) {
+      return { allowed: false, reason: 'service_disabled', service, requested: amount, day }
+    }
     let image = currentImage(state, imageId)
+    const tb = timeBudgetSnapshot(state, policy, nowMs)
+    if (policy.enforceTimeBudget && image && tb.perImageLevel === 'reached') {
+      return { allowed: false, reason: 'per_image_time_exhausted', service, requested: amount, imageId: image.id, day, timeBudget: tb }
+    }
+    if (policy.enforceTimeBudget && tb.dailyLevel === 'reached') {
+      return { allowed: false, reason: 'daily_time_exhausted', service, requested: amount, imageId: image?.id ?? null, day, timeBudget: tb }
+    }
     if (!image) {
       image = createImage(state, policy, purpose)
       if (!image) {
@@ -308,13 +441,14 @@ export function formatQuotaStatus(status) {
   const lines = [
     `图寻配额闸门｜${status.day}（${status.timezone}）`,
     `今日图片任务：${status.imagesUsed}/${status.dailyImageLimit}${status.activeImage ? `；当前 ${status.activeImage.id}《${status.activeImage.title}》` : '；暂无当前图片'}`,
+    formatTimeNotice(status.timeBudget) || `时间预算：单图 ${status.timeBudget?.perImageMinutes ?? '—'} 分钟；今日 ${minutesText(status.timeBudget?.dailyUsedSeconds ?? 0)}/${status.timeBudget?.dailyMinutes ?? '—'} 分钟（暂无当前图片计时）。`,
     '服务预算（本地统计，调用前须 acquire 预留）：',
   ]
   for (const [name, s] of Object.entries(status.services)) {
     const imagePart = status.activeImage
       ? `本图 ${s.usedByActiveImage}/${s.perImageLimit}${s.approvedExtraForActiveImage ? ` + 已批 ${s.approvedExtraForActiveImage}` : ''}`
       : '本图 —'
-    lines.push(`- ${name}（${s.label}，${s.unit}）：今日 ${s.usedToday}/${s.dailyLimit}；${imagePart}`)
+    lines.push(`- ${name}${s.enabled === false ? '【已停用】' : ''}（${s.label}，${s.unit}）：今日 ${s.usedToday}/${s.dailyLimit}；${imagePart}`)
   }
   lines.push(`规则：每天最多 ${status.dailyImageLimit} 张图；每张图每服务默认 ≤ 当日额度的 ${Math.round(status.fraction * 100)}%。超单图上限须停下征得用户明确同意，再 approve；当日总额度是硬上限。`)
   return lines.join('\n')
@@ -338,6 +472,15 @@ export function formatAcquireResult(result) {
   if (result.reason === 'daily_limit_exhausted') {
     return `今日总额度不足：${result.service} 今日已用 ${result.usedToday}/${result.dailyLimit}，再要 ${result.requested} 次会超额；剩余 ${result.remainingToday}。未扣额度、未发请求。不能再 acquire，等次日重置或改配置。`
   }
+  if (result.reason === 'service_disabled') {
+    return `配额闸门未放行：外部服务 ${result.service} 已停用；未扣额度、未发请求。停止调用该服务，可改用其他已启用且已 acquire 的线索；确需启用请用户到左侧栏「图寻参数」勾选“启用此服务”。`
+  }
+  if (result.reason === 'per_image_time_exhausted') {
+    return `配额闸门暂停（时间预算到点）：${result.service} 请求 ${result.requested} 次会超本图时间预算（已用 ${minutesText(result.timeBudget?.perImageUsedSeconds ?? 0)}/${result.timeBudget?.perImageMinutes ?? '—'} 分钟）。尚未扣额度、也未发请求。停止新增外部查询，用现有证据收束并给出结论；确需加时请用户到左侧栏「图寻参数」提高单图时间预算或关闭到点闸门，不要自行改策略或绕过。`
+  }
+  if (result.reason === 'daily_time_exhausted') {
+    return `配额闸门暂停（今日时间预算到点）：今日累计已用 ${minutesText(result.timeBudget?.dailyUsedSeconds ?? 0)}/${result.timeBudget?.dailyMinutes ?? '—'} 分钟。尚未扣额度、也未发请求。停止新增外部查询，用现有证据收束；确需加时请用户到「图寻参数」提高每日时间预算。`
+  }
   if (result.reason === 'daily_image_limit') {
     return `配额拒绝：今日图片任务已达 ${result.imagesUsed}/${result.dailyImageLimit}，无法为新图片扣额度；未发请求。`
   }
@@ -346,4 +489,9 @@ export function formatAcquireResult(result) {
 
 export function formatApproveResult(result) {
   return `已登记用户批准：${result.imageId} 的 ${result.service} 额外 +${result.units}（该图累计批准 ${result.approvedExtra}）。这只放宽单图上限；实际发请求前仍要 acquire，并受今日总额度 ${result.usedToday}/${result.dailyLimit} 约束。`
+}
+
+export function formatFinishResult(result) {
+  if (!result) return '没有正在计时的图片任务。'
+  return `本图计时已结束：${result.imageId}（${result.endedAt}）。之后若要分析新图片，请重新开案并登记新任务。`
 }

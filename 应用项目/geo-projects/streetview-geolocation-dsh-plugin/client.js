@@ -63,13 +63,17 @@ window.__ModuleLoader__.load({
     function makeDraft(policy) {
       const services = {}
       for (const [name, cfg] of Object.entries(policy?.services ?? {})) {
-        services[name] = { dailyLimit: String(cfg.dailyLimit ?? '') }
+        services[name] = { dailyLimit: String(cfg.dailyLimit ?? ''), enabled: cfg.enabled !== false }
       }
       const percent = Number(policy?.perImageFraction) * 100
       return {
         timezone: String(policy?.timezone ?? 'Asia/Shanghai'),
         dailyImageLimit: String(policy?.dailyImageLimit ?? ''),
         perImagePercent: Number.isFinite(percent) ? String(Number(percent.toFixed(4))) : '',
+        perImageTimeMinutes: String(policy?.perImageTimeMinutes ?? 15),
+        dailyTimeMinutes: String(policy?.dailyTimeMinutes ?? 180),
+        timeWarnPercent: String(policy?.timeWarnPercent ?? 80),
+        enforceTimeBudget: policy?.enforceTimeBudget !== false,
         note: String(policy?.note ?? ''),
         services,
       }
@@ -81,6 +85,7 @@ window.__ModuleLoader__.load({
         services[name] = {
           ...cfg,
           dailyLimit: Number(draft.services?.[name]?.dailyLimit),
+          enabled: draft.services?.[name]?.enabled !== false,
         }
       }
       return {
@@ -88,6 +93,10 @@ window.__ModuleLoader__.load({
         timezone: String(draft.timezone).trim(),
         dailyImageLimit: Number(draft.dailyImageLimit),
         perImageFraction: Number(draft.perImagePercent) / 100,
+        perImageTimeMinutes: Number(draft.perImageTimeMinutes),
+        dailyTimeMinutes: Number(draft.dailyTimeMinutes),
+        timeWarnPercent: Number(draft.timeWarnPercent),
+        enforceTimeBudget: Boolean(draft.enforceTimeBudget),
         note: String(draft.note ?? ''),
         services,
       }
@@ -102,7 +111,8 @@ window.__ModuleLoader__.load({
 .txp-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .txp-btn{font:inherit;font-size:13px;line-height:1.3;padding:7px 13px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);cursor:pointer;white-space:nowrap}
 .txp-btn:hover:not(:disabled){border-color:var(--dsw-alias-brand-primary)}
-.txp-btn.primary{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));border-color:transparent;color:var(--dsw-alias-label-on-color,#fff)}
+.txp-btn.primary{background:var(--dsw-alias-button-primary-fill);border-color:transparent;color:var(--dsw-alias-label-primary-foreground);font-weight:600}
+.txp-btn.primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-button-primary-fill));border-color:transparent}
 .txp-btn:disabled{opacity:.5;cursor:default}
 .txp-card{margin-top:14px;padding:16px;border-radius:13px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);box-sizing:border-box}
 .txp-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
@@ -124,6 +134,7 @@ window.__ModuleLoader__.load({
 .txp-full{grid-column:1/-1}
 .txp-services{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:10px}
 .txp-svc{padding:12px;border-radius:10px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);min-width:0}
+.txp-svc.off{opacity:.62}
 .txp-svc-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .txp-svc-name{font-weight:600;overflow-wrap:anywhere}
 .txp-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary)}
@@ -131,6 +142,9 @@ window.__ModuleLoader__.load({
 .txp-bar{height:5px;border-radius:99px;background:var(--dsw-alias-border-l1);overflow:hidden}
 .txp-bar>i{display:block;height:100%;border-radius:99px;background:var(--dsw-alias-brand-primary)}
 .txp-svc-use.warn .txp-bar>i{background:var(--dsw-alias-state-error-primary,#e5484d)}
+.txp-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dsw-alias-label-primary);cursor:pointer;user-select:none;white-space:normal}
+.txp-check input{width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+.txp-check input:disabled{cursor:default}
 .txp-note{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px}
 .txp-foot{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 @media(max-width:520px){.txp-wrap{padding:16px 12px 56px}.txp-title{font-size:19px}.txp-card{padding:13px}}
@@ -162,11 +176,17 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function minutesText(seconds) {
+      const n = Math.max(0, Number(seconds) || 0) / 60
+      return n.toFixed(1)
+    }
+
     function QuotaCards({ status }) {
       if (!status) return null
       const services = status.services ?? {}
       const used = Number(status.imagesUsed || 0) || 0
       const limit = Number(status.dailyImageLimit || 0) || 0
+      const tb = status.timeBudget
       return h(
         React.Fragment,
         null,
@@ -188,6 +208,14 @@ window.__ModuleLoader__.load({
             h('div', { className: 'txp-stat-value' }, Number(status.fraction) * 100 + '%'),
             h('div', { className: 'txp-stat-note' }, '时区 ' + (status.timezone || '—') + ' · 今日审计 ' + (status.auditsToday ?? 0) + ' 条'),
           ),
+          tb ? h('div', { className: 'txp-stat' },
+            h('div', { className: 'txp-stat-label' }, '今日时间预算'),
+            h('div', { className: 'txp-stat-value', style: { fontSize: '17px' } }, minutesText(tb.dailyUsedSeconds) + ' / ' + tb.dailyMinutes + ' 分钟'),
+            h('div', { className: 'txp-stat-note' },
+              '本图 ' + (tb.active ? minutesText(tb.perImageUsedSeconds) + ' / ' + tb.perImageMinutes + ' 分钟' : '未计时') +
+              ' · 提醒 ' + tb.warnPercent + '% · ' + (tb.enforce ? '到点暂停外部查询' : '仅提醒'),
+            ),
+          ) : null,
         ),
         h(
           'div',
@@ -201,7 +229,7 @@ window.__ModuleLoader__.load({
             return h(
               'div',
               { className: 'txp-stat', key: name },
-              h('div', { className: 'txp-stat-label' }, (item.label || name) + ' · 今日已用'),
+              h('div', { className: 'txp-stat-label' }, (item.label || name) + (item.enabled === false ? '（已停用）' : '') + ' · 今日已用'),
               h('div', { className: 'txp-stat-value', style: { fontSize: '16px' } }, count + ' / ' + cap + ' ' + unit),
               h('div', { className: 'txp-bar' }, h('i', { style: { width: pct + '%' } })),
               h('div', { className: 'txp-stat-note' },
@@ -270,6 +298,10 @@ window.__ModuleLoader__.load({
         ...prev,
         services: { ...prev.services, [name]: { ...(prev.services?.[name] ?? {}), dailyLimit: value } },
       }))
+      const setServiceEnabled = (name) => (value) => setDraft((prev) => ({
+        ...prev,
+        services: { ...prev.services, [name]: { ...(prev.services?.[name] ?? {}), enabled: value } },
+      }))
 
       return h(
         'div',
@@ -285,7 +317,7 @@ window.__ModuleLoader__.load({
               'div',
               null,
               h('h1', { className: 'txp-title' }, '图寻参数'),
-              h('p', { className: 'txp-sub' }, '调整每日图片任务、每图每服务比例和各服务额度；保存后立即写入 quota-policy.json，下一次工具调用生效。'),
+              h('p', { className: 'txp-sub' }, '调整每日图片任务、单图/每日时间预算、到点闸门、各服务开关与额度；保存后立即写入 quota-policy.json，下一次工具调用生效。'),
             ),
             h(
               'div',
@@ -324,6 +356,33 @@ window.__ModuleLoader__.load({
                       label: '每图每服务预算比例（%）', value: draft.perImagePercent, min: 0.01, max: 100, step: 0.5,
                       onChange: setField('perImagePercent'), hint: '每张图每服务上限 = max(1, ⌊服务日额度 × 比例⌋)',
                     }),
+                    h(NumField, {
+                      label: '单图时间预算（分钟）', value: draft.perImageTimeMinutes, min: 1, max: 240, step: 1,
+                      onChange: setField('perImageTimeMinutes'), hint: '从开案到封案的墙钟时间，范围 1–240 分钟；默认 15 分钟',
+                    }),
+                    h(NumField, {
+                      label: '每日总时间预算（分钟）', value: draft.dailyTimeMinutes, min: 1, max: 1440, step: 1,
+                      onChange: setField('dailyTimeMinutes'), hint: '当天所有图片案件的累计用时，范围 1–1440 分钟；默认 180 分钟',
+                    }),
+                    h(NumField, {
+                      label: '时间提醒阈值（%）', value: draft.timeWarnPercent, min: 50, max: 100, step: 5,
+                      onChange: setField('timeWarnPercent'), hint: '达到预算的该百分比时在工具结果里提醒收束；默认 80%',
+                    }),
+                    h(
+                      'div',
+                      { className: 'txp-field' },
+                      h('span', null, '时间预算到点后'),
+                      h(
+                        'label',
+                        { className: 'txp-check' },
+                        h('input', {
+                          type: 'checkbox', checked: draft.enforceTimeBudget !== false,
+                          onChange: (e) => setField('enforceTimeBudget')(e.target.checked),
+                        }),
+                        h('span', null, '暂停该图新的外部查询（推荐）'),
+                      ),
+                      h('span', { className: 'txp-muted' }, '开启：到点后 acquire 会被拒绝，不扣额度；关闭：只提醒模型收束'),
+                    ),
                     h(
                       'label',
                       { className: 'txp-field' },
@@ -352,19 +411,29 @@ window.__ModuleLoader__.load({
                     ...Object.entries(policy.services ?? {}).map(([name, cfg]) => {
                       const live = status?.services?.[name]
                       const unit = live?.unit || cfg.unit || '次'
+                      const svcEnabled = draft.services?.[name]?.enabled !== false
                       return h(
                         'div',
-                        { className: 'txp-svc', key: name },
+                        { className: 'txp-svc' + (svcEnabled ? '' : ' off'), key: name },
                         h('div', { className: 'txp-svc-head' },
                           h('span', { className: 'txp-svc-name' }, live?.label || cfg.label || name),
                           h('code', { className: 'txp-code' }, name),
                         ),
+                        h('label', { className: 'txp-check', style: { marginBottom: '8px' } },
+                          h('input', {
+                            type: 'checkbox', checked: svcEnabled,
+                            onChange: (event) => setServiceEnabled(name)(event.target.checked),
+                          }),
+                          '启用此服务（停用后 acquire 会被拒绝）',
+                        ),
                         h(NumField, {
                           label: '每日上限（' + unit + '）', value: draft.services?.[name]?.dailyLimit ?? '',
-                          min: 1, max: 100000000, step: 1, onChange: setServiceLimit(name),
+                          min: 1, max: 100000000, step: 1, onChange: setServiceLimit(name), disabled: !svcEnabled,
                         }),
                         h('div', { className: 'txp-svc-use' },
-                          h('span', null, '今天已用 ' + (live?.usedToday ?? 0) + ' / ' + (live?.dailyLimit ?? cfg.dailyLimit) + ' ' + unit + ' · 每图上限 ' + (live?.perImageLimit ?? '—')),
+                          h('span', null, svcEnabled
+                            ? '今天已用 ' + (live?.usedToday ?? 0) + ' / ' + (live?.dailyLimit ?? cfg.dailyLimit) + ' ' + unit + ' · 每图上限 ' + (live?.perImageLimit ?? '—')
+                            : '已停用 · 保存后该服务不会被 acquire；如需恢复勾选上方开关'),
                         ),
                       )
                     }),
@@ -377,7 +446,7 @@ window.__ModuleLoader__.load({
                   h('button', { type: 'button', className: 'txp-btn', onClick: reset, disabled: saving || loading }, '恢复为已保存值'),
                 ),
                 h('p', { className: 'txp-note', style: { marginTop: '10px' } },
-                  '配额只是工具层预算提醒，不改变服务商真实计费；把额度设在服务商免费范围之内。修改文件前会自动保留原文件校验，非法值会被拒绝且不会覆盖。',
+                  '配额与时间预算都是本地、工具层的协作式闸门，不改变服务商真实计费；时间按开案到封案的墙钟累计，离开请封案。请把额度设在服务商免费范围之内。保存前会校验参数，非法值会被拒绝且不会覆盖旧文件。',
                 ),
               )
             : h('div', { className: 'txp-card' }, h('span', { className: 'txp-muted' }, loading ? '正在读取参数…' : '没有可编辑的参数')),

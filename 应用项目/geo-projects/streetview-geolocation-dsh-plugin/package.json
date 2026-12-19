@@ -1,7 +1,7 @@
 {
   "name": "dsh-tuxun-knowledge",
-  "version": "0.4.1",
-  "description": "图寻模式：多模式检索的《图寻文档》知识库、/tuxun 斜杠速查、证据账本与配额闸门、侧栏参数面板，以及街景定位 Agent 预设",
+  "version": "0.5.0",
+  "description": "图寻模式：多模式检索的《图寻文档》知识库、/tuxun 斜杠速查、证据账本与配额/时间预算闸门、侧栏参数面板，以及街景定位 Agent 预设",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
