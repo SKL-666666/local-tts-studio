@@ -472,7 +472,11 @@ window.__ModuleLoader__.load({
                           )
                         }),
                       )
-                    : h('div', { className: 'txp-muted' }, loading ? '正在读取 Key 状态…' : '暂无 Key 状态'),
+                    : h('div', { className: 'txp-muted' },
+                      loading
+                        ? '正在读取 Key 状态…'
+                        : '当前 DSH 主进程还没有加载带 Key 的设置接口。请完全退出 DeepSeek Harness（含托盘图标）后重新打开，再回到这里填写。',
+                    ),
                 ),
                 h(
                   'div',
