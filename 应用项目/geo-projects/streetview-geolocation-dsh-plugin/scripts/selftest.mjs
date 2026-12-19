@@ -191,7 +191,7 @@ try {
     source: '自检人工样例，不是知识库原文',
   })
   assert.match(added, /已登记证据 e1/)
-  assert.match(added, /支持 硬0 中1 软0 \/ 反对 硬0 中0 软0/)
+  assert.match(added, /支持 硬0（可锁定0） 中1 软0 \/ 反对 硬0（可锁定0） 中0 软0/)
   await ledger.execute({ action: 'update_hypothesis', label: '马来半岛', status: 'supported' })
   // 只有推断支撑的领先候选不能封案，案件与计时必须保持。
   const blocked = await ledger.execute({ action: 'close', summary: '自检：仅有推断' })
@@ -220,16 +220,16 @@ try {
   assert.match(cannotAck, /结构性问题.*必须先/)
   assert.match(cannotAck, /只是摘要\/搜索片段/)
   assert.match(await ledger.execute({ action: 'status' }), /案件仍打开|open/)
-  await ledger.execute({ action: 'update_evidence', id: 'e1', kind: 'fact', reliability: '高', context: '裁切图，右半可见' })
-  await ledger.execute({ action: 'update_evidence', id: 'e2', kind: 'document', source: '自检原文摘录：右舵左行清单' })
+  await ledger.execute({ action: 'update_evidence', id: 'e1', kind: 'fact', reliability: '高', context: '裁切图，右半可见', diagnosticity: 'diagnostic', precision: 'region', rechecked: true })
+  await ledger.execute({ action: 'update_evidence', id: 'e2', kind: 'document', source: '自检原文摘录：右舵左行清单', diagnosticity: 'diagnostic', precision: 'country' })
   await ledger.execute({ action: 'update_hypothesis', label: '马来半岛', status: 'supported' })
   await ledger.execute({ action: 'update_hypothesis', label: '泰国', status: 'rejected', note: '自检演示' })
   await ledger.execute({ action: 'add_next_check', text: '查知识库：马来西亚 电线杆' })
   const statusText = await ledger.execute({ action: 'status' })
   assert.match(statusText, /裁切图，右半可见/)
   assert.match(statusText, /支持：马来半岛；反对：日本/)
-  assert.match(statusText, /马来半岛（中观）｜supported｜支持 硬1 中0 软0 \/ 反对 硬0 中0 软0｜覆盖先验 一般/)
-  assert.match(statusText, /日本（宏观）｜候选｜支持 硬0 中0 软0 \/ 反对 硬1 中0 软0/)
+  assert.match(statusText, /马来半岛（中观·州\/省级）｜supported｜支持 硬1（可锁定1） 中0 软0 \/ 反对 硬0（可锁定0） 中0 软0｜覆盖先验 一般/)
+  assert.match(statusText, /日本（宏观·国家级）｜候选｜支持 硬0（可锁定0） 中0 软0 \/ 反对 硬1（可锁定1） 中0 软0/)
   assert.match(statusText, /覆盖先验 一般/)
   assert.match(statusText, /证据硬度审计：通过/)
   assert.match(statusText, /待确认（1）/)
@@ -256,6 +256,67 @@ try {
   assert.match(weakSealed, /案件已封存/)
   assert.match(weakSealed, /已以 acknowledgeWeak=true 封存/)
   assert.match(weakSealed, /必须向用户说明低置信度和具体缺口/)
+
+  // 病例 2 的机制测试：概率≠排他、国家级证据不能锁州、关键观察要标记反证复核、空挂备选不能跳过。
+  process.env.DSH_TUXUN_STATE_DIR = path.join(tempState, 'ledger-evidence-class')
+  await ledger.execute({ action: 'open', title: '自检：概率与精度分层' })
+  await ledger.execute({ action: 'add_hypothesis', label: '朗多尼亚', level: '中观/州', coverage: 'normal' })
+  await ledger.execute({ action: 'add_hypothesis', label: '圣保罗', level: '中观/州', coverage: 'normal' })
+  assert.match(await ledger.execute({
+    action: 'add_evidence', kind: 'fact', claim: '未分类硬证据', observation: '灰混凝土圆杆', reliability: '高', supports: ['朗多尼亚'],
+  }), /必须写 diagnosticity/)
+  assert.match(await ledger.execute({
+    action: 'add_evidence', kind: 'document', claim: '拿常见当排他', source: '自检隔离文档', reliability: '高',
+    supports: ['圣保罗'], rejects: ['朗多尼亚'], diagnosticity: 'frequency', precision: 'country',
+  }), /不能用来 rejects 候选/)
+  assert.match(await ledger.execute({
+    action: 'add_evidence', kind: 'fact', claim: '背景条件混入票数', observation: '旱季枯草', reliability: '高',
+    supports: ['朗多尼亚'], diagnosticity: 'diagnostic', precision: 'context',
+  }), /背景线索（precision=context）不能挂 supports\/rejects/)
+  await ledger.execute({
+    action: 'add_evidence', kind: 'document', claim: 'KB 面：SP 最常见圆柱杆', source: '自检隔离文档：各国电线杆 meta',
+    supports: ['圣保罗'], reliability: '高', diagnosticity: 'frequency', precision: 'country',
+  })
+  const freqOnly = await ledger.execute({
+    action: 'add_evidence', kind: 'document', claim: 'KB 点：不对称横担无支撑杆仅 CE、RO', source: '自检隔离文档：各国电线杆 meta',
+    supports: ['朗多尼亚'], reliability: '高', diagnosticity: 'frequency', precision: 'region',
+  })
+  assert.match(freqOnly, /只到region|州\/省级|可锁定0/)
+  await ledger.execute({ action: 'update_hypothesis', label: '朗多尼亚', status: 'supported' })
+  let classStatus = await ledger.execute({ action: 'status' })
+  assert.match(classStatus, /只有概率\/相容类硬证据/)
+  assert.match(classStatus, /常见≠只此一家/)
+  // 把现象观察写成高诊断性、州级精度，但尚未做反证复核：应提醒。
+  await ledger.execute({
+    action: 'add_evidence', kind: 'fact', claim: '横担上疑似没有斜撑', observation: '放大后横担连接处像一个角铁而不是长撑杆',
+    supports: ['朗多尼亚'], reliability: '高', diagnosticity: 'diagnostic', precision: 'region', rechecked: false,
+  })
+  classStatus = await ledger.execute({ action: 'status' })
+  assert.match(classStatus, /未标 rechecked=true/)
+  assert.match(classStatus, /关键观察未标复核/)
+  // 以国家级证据支持州级候选：即使证据是特征性，也只能到国家级，不能锁州。
+  await ledger.execute({ action: 'open', title: '自检：精度不匹配' })
+  await ledger.execute({ action: 'add_hypothesis', label: '某州', level: '中观/州', coverage: 'normal' })
+  await ledger.execute({
+    action: 'add_evidence', kind: 'document', claim: '国家级车牌特征', source: '自检隔离文档：车牌',
+    supports: ['某州'], reliability: '高', diagnosticity: 'diagnostic', precision: 'country',
+  })
+  await ledger.execute({ action: 'update_hypothesis', label: '某州', status: 'supported' })
+  classStatus = await ledger.execute({ action: 'status' })
+  assert.match(classStatus, /最高只到国家级/)
+  await ledger.execute({ action: 'update_hypothesis', label: '某州', status: 'rejected' })
+  await ledger.execute({ action: 'open', title: '自检：空挂备选' })
+  await ledger.execute({ action: 'add_hypothesis', label: '真候选', level: '宏观/国家', coverage: 'normal' })
+  await ledger.execute({ action: 'add_hypothesis', label: '空备选', level: '宏观/国家', coverage: 'normal' })
+  await ledger.execute({
+    action: 'add_evidence', kind: 'document', claim: '排他地域特征', source: '自检隔离文档：排他特征',
+    supports: ['真候选'], reliability: '高', diagnosticity: 'exclusive', precision: 'country',
+  })
+  await ledger.execute({ action: 'update_hypothesis', label: '真候选', status: 'supported' })
+  await ledger.execute({ action: 'update_hypothesis', label: '空备选', status: 'uncertain' })
+  const emptyAlt = await ledger.execute({ action: 'close', acknowledgeWeak: true, summary: '自检' })
+  assert.match(emptyAlt, /不能只空挂一个备选/)
+  assert.match(emptyAlt, /结构性问题必须修正/)
   process.env.DSH_TUXUN_STATE_DIR = mainStateDir
 
   // 配额：open 已自动登记第 1 张图（img-...-1），封案会结束该图计时；再显式开配额自检图。

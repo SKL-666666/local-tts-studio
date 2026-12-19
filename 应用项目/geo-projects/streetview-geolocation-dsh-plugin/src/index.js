@@ -232,6 +232,7 @@ async function runLedger(args) {
         claim: args.claim, kind: args.kind, observation: args.observation, scale: args.scale, scope: args.scope,
         context: args.context, reliability: args.reliability, supports: args.supports,
         rejects: args.rejects, source: args.source,
+        diagnosticity: args.diagnosticity, precision: args.precision, rechecked: args.rechecked,
       })
       const auto = result.createdHypotheses?.length
         ? `\n自动登记了未分层候选：${result.createdHypotheses.join('、')}。请按地理尺度评估它们，必要时用 add_hypothesis / update_hypothesis 标注 level。`
@@ -305,7 +306,7 @@ async function runQuota(args) {
 
 const ledgerTool = makeTool({
   name: 'tuxun_ledger',
-  description: '图寻模式的证据账本（每张图按天存一个案件）。用 action 记录：open 开案并自动占一个每日图片名额；add_hypothesis 登记候选地点（level 按尺度；coverage 评估该候选国家的随机街景覆盖先验 rich/normal/sparse/rare/unknown，稀疏国家要先怀疑）；add_evidence 把图像观察或资料写成证据：kind 必选 fact=直接看到/读到的观察（须写 observation）｜document=读到原文（须写 source 文章/URL）｜inference=推断｜snippet=仅看摘要｜impression=印象/猜测｜absence=查无结果；只有 fact/document 算硬证据，摘要/印象/推断不能单独把一个 supported 候选排第一。同时写 claim、reliability、supports/rejects（候选 id 或标签，可用逗号分隔）；update_evidence / update_hypothesis 修正（可改 kind/coverage）；add_next_check 登记待验证检查；status 看候选-证据-待验证-硬度审计警告；export 导出 JSON；close 封案：有硬度审计警告会被拒并保持计时，必须先补硬证据/改分级/标覆盖；若确实只能低置信猜，summary 写明首选、备选、置信度低和缺口并传 acknowledgeWeak=true。先取证再下结论。当前是本地文件账本，不等于服务端防篡改审计。',
+  description: '图寻模式的证据账本（每张图按天存一个案件）。用 action 记录：open 开案并自动占一个每日图片名额；add_hypothesis 登记候选地点（level 写清尺度：宏观/国家、中观/州省、微观/城市地点；coverage 评估该候选国家的随机街景覆盖先验 rich/normal/sparse/rare/unknown，稀疏国家要先怀疑）。add_evidence 把图像观察或资料写成证据：kind 必选 fact=直接看到/读到的观察（须写 observation）｜document=读到原文（须写 source 文章/URL）｜inference=推断｜snippet=仅看摘要｜impression=印象/猜测｜absence=查无结果；只有 fact/document 算硬证据，摘要/印象/推断不能单独把 supported 候选排第一。硬证据若写 supports/rejects，还必须写：diagnosticity=exclusive 排他唯一/“只此地有”｜diagnostic 特征诊断｜frequency 频率/常见｜presence 存在/相容（常见与相容只能用于排序，不能 rejects 一票否决）；precision=country 国家级｜region 州省级｜locality 城市/地点级｜context 背景（背景不能挂票）。fact 若作为锁定证据还应 rechecked=true，表示已对关键细像素做过反证复核（横担/支撑杆/文字/车型等）；未复核会有提醒。update_evidence / update_hypothesis 修正（可改 kind/coverage/诊断性/精度/复核）；add_next_check 登记待验证检查；status 看候选-证据-硬度审计警告；export 导出 JSON；close 封案：有硬度审计警告会被拒并保持计时；结构性问题（分类矛盾/并列首选/硬反对仍 supported/空挂备选等）不能靠 acknowledgeWeak 跳过；若确实只能低置信猜，summary 写明首选、备选、置信度低和缺口并传 acknowledgeWeak=true。先建多候选→取证→区分概率与排他→按证据允许的层级结论。当前是本地文件账本，不等于语义裁判或服务端防篡改审计。',
   properties: {
     action: { type: 'string', description: 'status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / close', enum: ['status', 'export', 'open', 'add_hypothesis', 'add_evidence', 'update_evidence', 'update_hypothesis', 'add_next_check', 'close'] },
     title: { type: 'string', description: 'open：本张图的短标题' },
@@ -325,6 +326,9 @@ const ledgerTool = makeTool({
     supports: { type: 'array', items: { type: 'string' }, description: '这条证据支持的候选（id 或 label 列表；也可用逗号分隔字符串）' },
     rejects: { type: 'array', items: { type: 'string' }, description: '这条证据反对的候选（id 或 label 列表；也可用逗号分隔字符串）' },
     source: { type: 'string', description: '来源：知识库 slug/标题、URL，或“图像观察”' },
+    diagnosticity: { type: 'string', description: '硬证据的诊断性（支持/反对候选时必填）：exclusive=排他/只此地有；diagnostic=特征/诊断性；frequency=频率/常见（如“SP 最常见”，只能排序支持，不能反对）；presence=存在/相容（只能排序支持，不能反对）', enum: ['exclusive', 'diagnostic', 'frequency', 'presence'] },
+    precision: { type: 'string', description: '硬证据的分辨率（支持/反对候选时必填）：country 国家/国别级；region 州/省/地区级；locality 城市/街口/地点级；context 背景条件（气候/土壤/季节/语言等，不得挂支持反对，只能写 observation/context）', enum: ['country', 'region', 'locality', 'context'] },
+    rechecked: { type: 'boolean', description: '仅 fact：用作锁定证据前，是否已对关键细像素做反证复核（再换角度看一次、区分连接件与支撑杆等）。真的复核后才传 true。' },
     id: { type: 'string', description: 'update_evidence：证据 id（e1、e2…）' },
     evidenceId: { type: 'string', description: 'update_evidence 的另一个参数名，等同 id' },
     text: { type: 'string', description: 'add_next_check：接下来要验证的具体事项' },

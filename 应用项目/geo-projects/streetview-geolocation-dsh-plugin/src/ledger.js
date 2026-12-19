@@ -21,6 +21,13 @@ const EVIDENCE_KINDS = {
 const COVERAGE_LEVELS = {
   rich: '丰富', normal: '一般', sparse: '稀疏', rare: '极稀疏', unknown: '未知',
 }
+// 证据“有多能区分”：常见/存在只能参与排序，不能把候选钉死或一票否决对手。
+const DIAGNOSTICITY_LEVELS = {
+  exclusive: '排他/唯一', diagnostic: '特征/诊断性', frequency: '频率/常见', presence: '存在/相容',
+}
+// 证据本身的分辨率；不能拿全国级线索直接锁州/城市。
+const PRECISION_LEVELS = { context: '背景', country: '国家', region: '州/省', locality: '城市/地点' }
+const PRECISION_RANK = { context: 0, country: 1, region: 2, locality: 3 }
 
 function text(value) {
   return String(value ?? '').trim()
@@ -92,6 +99,54 @@ function normalizeCoverage(value) {
   return aliases[raw]
 }
 
+function normalizeDiagnosticity(value) {
+  const raw = text(value).toLowerCase()
+  if (!raw) return ''
+  const aliases = {
+    exclusive: 'exclusive', '排他': 'exclusive', '唯一': 'exclusive', '仅此': 'exclusive', only: 'exclusive',
+    diagnostic: 'diagnostic', '特征': 'diagnostic', '诊断': 'diagnostic', '决定性': 'diagnostic',
+    frequency: 'frequency', '频率': 'frequency', '常见': 'frequency', '概率': 'frequency', common: 'frequency',
+    presence: 'presence', '存在': 'presence', '相容': 'presence', compatible: 'presence',
+  }
+  if (!aliases[raw]) {
+    throw new LedgerError('diagnosticity 只接受 exclusive / diagnostic / frequency / presence（排他唯一/特征诊断/频率常见/存在相容）')
+  }
+  return aliases[raw]
+}
+
+function normalizePrecision(value) {
+  const raw = text(value).toLowerCase()
+  if (!raw) return ''
+  const aliases = {
+    country: 'country', '国家': 'country', '国别': 'country', '国家级': 'country',
+    region: 'region', '州': 'region', '省': 'region', '州省': 'region', '地区': 'region', '省级': 'region',
+    locality: 'locality', '城市': 'locality', '地点': 'locality', '地方': 'locality', '街口': 'locality', '本地': 'locality',
+    context: 'context', '背景': 'context', '环境': 'context', '气候': 'context', '语言': 'context',
+  }
+  if (!aliases[raw]) {
+    throw new LedgerError('precision 只接受 country / region / locality / context（国家/州省/城市地点/背景）')
+  }
+  return aliases[raw]
+}
+
+function hypothesisRank(h) {
+  const raw = text(h?.level).toLowerCase()
+  if (/(微观|城市|地点|街口|道路|街道|locality|city|street)/.test(raw)) return 3
+  if (/(中观|省|州|地区|郡|半岛|region|state|province)/.test(raw)) return 2
+  if (/(宏观|国家|国别|洲|country|continent)/.test(raw)) return 1
+  return 0
+}
+
+function scopeLabel(rank) {
+  return rank === 1 ? '国家级' : rank === 2 ? '州/省级' : rank === 3 ? '城市/地点级' : '未分层级'
+}
+
+function isDecisiveHardEvidence(e) {
+  return EVIDENCE_KINDS[e.kind]?.grade === '硬'
+    && ['exclusive', 'diagnostic'].includes(e.diagnosticity)
+    && (PRECISION_RANK[e.precision] ?? 0) > 0
+}
+
 function assertKindEvidence(kind, evidence) {
   if (kind === 'fact' && !text(evidence.observation)) {
     throw new LedgerError('kind=fact（事实观察）必须写 observation：具体看到/读到什么，不能只写结论')
@@ -101,12 +156,33 @@ function assertKindEvidence(kind, evidence) {
   }
 }
 
+function assertEvidenceClassification(e) {
+  if (EVIDENCE_KINDS[e.kind]?.grade !== '硬') return
+  const directed = (e.supports ?? []).length || (e.rejects ?? []).length
+  if (!directed) return
+  if (!e.diagnosticity) {
+    throw new LedgerError(`硬证据 ${e.id} 必须写 diagnosticity：exclusive/diagnostic/frequency/presence（排他/特征/常见/相容）；常见或相容不能一票否决对手`)
+  }
+  if (!e.precision) {
+    throw new LedgerError(`硬证据 ${e.id} 必须写 precision：country/region/locality/context（国家/州省/城市地点/背景）`)
+  }
+  if (e.precision === 'context') {
+    throw new LedgerError(`背景线索（precision=context）不能挂 supports/rejects；${e.id} 请写进 observation/context 作背景，不作直接票数`)
+  }
+  if ((e.rejects ?? []).length && ['frequency', 'presence'].includes(e.diagnosticity)) {
+    throw new LedgerError(`${e.id} 只是${DIAGNOSTICITY_LEVELS[e.diagnosticity]}证据，不能用来 rejects 候选；请改为支持它指向的候选，或把“不符”交给真正有排他/诊断力的证据`)
+  }
+}
+
 function evidenceCounts(c, hypothesisId, direction = 'supports') {
-  const counts = { hard: 0, medium: 0, soft: 0, ungraded: 0 }
+  const counts = { hard: 0, decisive: 0, medium: 0, soft: 0, ungraded: 0 }
   for (const e of c.evidence ?? []) {
     if (!(e[direction] ?? []).includes(hypothesisId)) continue
     const grade = EVIDENCE_KINDS[e.kind]?.grade
-    if (grade === '硬') counts.hard++
+    if (grade === '硬') {
+      counts.hard++
+      if (isDecisiveHardEvidence(e)) counts.decisive++
+    }
     else if (grade === '中') counts.medium++
     else if (grade === '软' || grade === '参考') counts.soft++
     else counts.ungraded++
@@ -115,7 +191,7 @@ function evidenceCounts(c, hypothesisId, direction = 'supports') {
 }
 
 function formatCounts(n) {
-  return `硬${n.hard} 中${n.medium} 软${n.soft}${n.ungraded ? ` 未分级${n.ungraded}` : ''}`
+  return `硬${n.hard}（可锁定${n.decisive}） 中${n.medium} 软${n.soft}${n.ungraded ? ` 未分级${n.ungraded}` : ''}`
 }
 
 /**
@@ -140,6 +216,15 @@ export function auditLedgerDetailed(c) {
     } else if (e.kind === 'absence' && (e.supports ?? []).length) {
       add(false, `${e.id} 是查无结果，只能作参考，不能证明“不在这里”或拿来支持某候选。`)
     }
+    const directed = (e.supports ?? []).length || (e.rejects ?? []).length
+    if (EVIDENCE_KINDS[e.kind]?.grade === '硬' && directed) {
+      if (!e.diagnosticity) add(false, `硬证据 ${e.id} 未标 diagnosticity（排他/特征/常见/相容）；旧账请 update_evidence 补齐。`)
+      if (!e.precision) add(false, `硬证据 ${e.id} 未标 precision（国家/州省/城市地点/背景）；旧账请 update_evidence 补齐。`)
+      else if (e.precision === 'context') add(false, `${e.id} 是背景线索（precision=context），不能挂 supports/rejects；请移出票数。`)
+      if ((e.rejects ?? []).length && ['frequency', 'presence'].includes(e.diagnosticity)) {
+        add(false, `${e.id} 只是${DIAGNOSTICITY_LEVELS[e.diagnosticity]}证据，不能拿来反对候选；频率不能一票否决低先验地区。`)
+      }
+    }
   }
   const supported = (c.hypotheses ?? []).filter(h => h.status === 'supported')
   if (!supported.length) {
@@ -154,7 +239,23 @@ export function auditLedgerDetailed(c) {
     const sup = evidenceCounts(c, h.id, 'supports')
     const rej = evidenceCounts(c, h.id, 'rejects')
     if (h.status === 'supported') {
+      const rank = hypothesisRank(h)
+      const decisiveSupports = c.evidence.filter(e => (e.supports ?? []).includes(h.id) && isDecisiveHardEvidence(e))
       if (!sup.hard) add(true, `候选 [${h.id}] ${h.label} 没有硬证据支持（支持项：${formatCounts(sup)}）。不能靠推断/摘要/印象把它排第一；先找能区分的硬字符（货币符号、价格/电话位数、可读机构/品牌、车牌、道路编号、街景车），找不到只能明示低置信。`)
+      else if (!sup.decisive) {
+        add(true, `候选 [${h.id}] ${h.label} 只有概率/相容类硬证据（支持项：${formatCounts(sup)}），没有“排他/特征 + 非背景精度”的可锁定证据；常见≠只此一家，不能把概率表述当排他条件，结论只能写低置信首选或候选清单。`)
+      }
+      if (rank > 0 && sup.decisive) {
+        const fine = decisiveSupports.filter(e => (PRECISION_RANK[e.precision] ?? 0) >= rank)
+        if (!fine.length) {
+          const top = Math.max(...decisiveSupports.map(e => PRECISION_RANK[e.precision] ?? 0))
+          add(true, `候选 [${h.id}] ${h.label} 标为${scopeLabel(rank)}（level=${h.level}），但可锁定证据最高只到${PRECISION_LEVELS[Object.keys(PRECISION_RANK).find(k => PRECISION_RANK[k] === top)]}级；不能用国家级线索锁州/城市，最高只能说清到它实际能支撑的层级。`)
+        }
+      }
+      const unrechecked = decisiveSupports.filter(e => e.kind === 'fact' && e.rechecked !== true)
+      if (unrechecked.length) {
+        add(true, `首选 [${h.id}] ${h.label} 的关键事实观察 ${unrechecked.map(e => e.id).join('、')} 未标 rechecked=true：先把最关键的细像素判读（如横担/支撑杆、文字、车型）再做一次反证复核，再用于锁定。`)
+      }
       if (rej.hard) add(false, `候选 [${h.id}] ${h.label} 已有硬证据反对（反对项：${formatCounts(rej)}），却仍标 supported；必须先解释、改分级或降权。`)
       const cov = h.coverage || 'unknown'
       if (cov === 'sparse' || cov === 'rare') {
@@ -163,6 +264,9 @@ export function auditLedgerDetailed(c) {
       if (cov === 'unknown') {
         add(true, `首选候选 [${h.id}] ${h.label} 尚未评估覆盖先验 coverage；请按知识库/已知覆盖标 rich/normal/sparse/rare；确实不知道才留 unknown 并作为低置信缺口披露。`)
       }
+    } else if (h.status === 'uncertain') {
+      const total = sup.hard + sup.medium + sup.soft + sup.ungraded + rej.hard + rej.medium + rej.soft + rej.ungraded
+      if (!total) add(false, `候选 [${h.id}] ${h.label} 处于 uncertain，却没有任何支持或反对证据；不能只空挂一个备选以示谨慎，请给至少一条支持/反证，或说明它为何被排除后改为 rejected。`)
     }
   }
   return findings
@@ -317,9 +421,13 @@ function addEvidenceInState(state, input) {
     supports: [...new Set(supports)],
     rejects: [...new Set(rejects)],
     source: text(input.source),
+    diagnosticity: normalizeDiagnosticity(input.diagnosticity),
+    precision: normalizePrecision(input.precision),
+    rechecked: input.rechecked === true,
     createdAt: now,
     updatedAt: now,
   }
+  assertEvidenceClassification(ev)
   c.evidence.push(ev)
   c.updatedAt = now
   return { case: c, evidence: ev, createdHypotheses: [...new Map(created.map(h => [h.id, h])).values()] }
@@ -341,6 +449,9 @@ export async function updateEvidence({ id, ...patch } = {}) {
     }
     if (patch.kind !== undefined) ev.kind = normalizeKind(requireText(patch.kind, 'kind'))
     if (patch.reliability !== undefined) ev.reliability = normalizeReliability(patch.reliability)
+    if (patch.diagnosticity !== undefined) ev.diagnosticity = normalizeDiagnosticity(patch.diagnosticity)
+    if (patch.precision !== undefined) ev.precision = normalizePrecision(patch.precision)
+    if (patch.rechecked !== undefined) ev.rechecked = patch.rechecked === true
     const added = []
     if (patch.supports !== undefined) {
       const ids = []
@@ -363,6 +474,7 @@ export async function updateEvidence({ id, ...patch } = {}) {
     const overlap = ev.supports.filter(hid => ev.rejects.includes(hid))
     if (overlap.length) throw new LedgerError('修改后同一证据会同时支持与反对同一候选，请修正 supports / rejects')
     assertKindEvidence(ev.kind, ev)
+    assertEvidenceClassification(ev)
     ev.updatedAt = nowIso()
     c.updatedAt = ev.updatedAt
     return { case: c, evidence: ev, createdHypotheses: [...new Map(added.map(h => [h.id, h])).values()] }
@@ -406,7 +518,8 @@ export function formatLedger(c) {
     for (const h of c.hypotheses) {
       const supports = evidenceCounts(c, h.id, 'supports')
       const rejects = evidenceCounts(c, h.id, 'rejects')
-      lines.push(`- [${h.id}] ${h.label}（${h.level || '未分层'}）｜${h.status}｜支持 ${formatCounts(supports)} / 反对 ${formatCounts(rejects)}｜覆盖先验 ${COVERAGE_LEVELS[h.coverage || 'unknown']}${h.note ? `｜${h.note}` : ''}`)
+      const rank = hypothesisRank(h)
+      lines.push(`- [${h.id}] ${h.label}（${h.level || '未分层'}${rank ? `·${scopeLabel(rank)}` : ''}）｜${h.status}｜支持 ${formatCounts(supports)} / 反对 ${formatCounts(rejects)}｜覆盖先验 ${COVERAGE_LEVELS[h.coverage || 'unknown']}${h.note ? `｜${h.note}` : ''}`)
     }
   }
   if (!c.evidence.length) lines.push('证据：暂无。先把观察独立记账，再下判断。')
@@ -417,7 +530,12 @@ export function formatLedger(c) {
       const rej = e.rejects.map(id => hypById.get(id)?.label ?? id)
       const kind = EVIDENCE_KINDS[e.kind]
       lines.push(`- [${e.id}]（${kind ? `${kind.label}·${kind.grade}证据` : '未分级'}）${e.claim}`)
-      const meta = [e.reliability ? `可靠度 ${e.reliability}` : '', e.scale || '', e.scope ? `适用范围：${e.scope}` : ''].filter(Boolean)
+      const meta = [
+        e.reliability ? `可靠度 ${e.reliability}` : '', e.scale || '', e.scope ? `适用范围：${e.scope}` : '',
+        e.diagnosticity ? `诊断性 ${DIAGNOSTICITY_LEVELS[e.diagnosticity]}` : '',
+        e.precision ? `精度 ${PRECISION_LEVELS[e.precision]}` : '',
+        e.kind === 'fact' ? (e.rechecked ? '关键观察已复核' : '关键观察未标复核') : '',
+      ].filter(Boolean)
       if (meta.length) lines.push(`    ${meta.join('｜')}`)
       if (e.observation) lines.push(`    观察：${e.observation}`)
       if (e.context) lines.push(`    条件/例外：${e.context}`)
