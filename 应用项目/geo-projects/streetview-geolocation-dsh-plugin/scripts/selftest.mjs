@@ -11,6 +11,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { browseCatalog, openKnowledge, readArticle, searchKnowledge } from '../src/knowledge.js'
 import { CONFIG_PATH, registerConfigRoute } from '../src/config-route.js'
+import { createGeoTools } from '../src/geodata.js'
 import * as plugin from '../src/index.js'
 import { QuotaError, getQuotaStatus, readPolicyDocument, savePolicyDocument, validatePolicyDocument } from '../src/quota.js'
 import { stateDir } from '../src/storage.js'
@@ -35,7 +36,10 @@ try {
   assert.match(patch, /至少落到一级行政区\/地级市[\s\S]*?100 米内范围[\s\S]*?10 米级/)
   assert.equal(plugin.name, 'dsh-tuxun-knowledge')
   assert.deepEqual(plugin.inject, ['tools'])
-  const expectedTools = ['tuxun_kb_search', 'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_ledger', 'tuxun_quota']
+  const expectedTools = [
+    'tuxun_kb_search', 'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_ledger', 'tuxun_quota',
+    'tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview',
+  ]
   assert.deepEqual(plugin.tools.map(t => t.name), expectedTools)
 
   // ---- 知识库：完整目录与非空正文分开统计，不可读文档不会伪装成空正文 ----
@@ -251,8 +255,105 @@ try {
   assert.equal(ledgerDisk.cases[0].status, 'closed')
   assert.equal(ledgerDisk.cases[0].summary, '自检结束：仅验证结构，不代表真实定位。')
 
-  // ---- 参数面板：校验、原子保存、Host GET/POST 路由（全部在临时策略文件上） ----
+  // ---- 外部地理数据工具：用 mock fetch 验证真实 URL 用法、解析、本地存图与自动预占配额；不消耗任何真实网络额度 ----
   const originalPolicy = JSON.parse(await readFile(path.join(root, 'data', 'quota-policy.json'), 'utf8'))
+  assert.equal(originalPolicy.services.geocode.enabled, true)
+  assert.equal(originalPolicy.services.geocode.dailyLimit, 500)
+  const geoDir = path.join(tempState, 'geo-artifacts')
+  const geoAcquireLog = []
+  const mockGeoTool = async (url, options = {}) => {
+    const u = new URL(String(url))
+    if (u.hostname === 'geocoding-api.open-meteo.com') {
+      return new Response(JSON.stringify({
+        results: [{ name: 'Interlaken', latitude: 46.6863, longitude: 7.8632, country: '瑞士', country_code: 'CH', admin1: '伯恩州', feature_code: 'PPLA3' }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (u.hostname === 'api.bigdatacloud.net') {
+      return new Response(JSON.stringify({
+        countryName: '瑞士', countryCode: 'CH', continent: '欧洲', principalSubdivision: '伯恩州',
+        principalSubdivisionCode: 'CH-BE', city: 'Interlaken', locality: 'Interlaken', postcode: '3800', latitude: 46.68, longitude: 7.86,
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (u.hostname === 'api.open-meteo.com') {
+      const count = u.searchParams.get('latitude').split(',').length
+      return new Response(JSON.stringify({ elevation: [600, 610, 620, 590, 600, 610, 580, 590, 600].slice(0, count) }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (u.hostname === 'overpass.openstreetmap.fr') {
+      assert.match(decodeURIComponent(String(options.body).replace(/^data=/, '')), /way\(around:300,46\.6863,7\.8632\)\[highway\]/)
+      return new Response(JSON.stringify({ elements: [
+        { id: 11, type: 'way', center: { lat: 46.6864, lon: 7.8633 }, tags: { highway: 'residential', name: 'Höheweg', ref: 'K4', surface: 'asphalt' } },
+        { id: 12, type: 'way', center: { lat: 46.6866, lon: 7.8636 }, tags: { highway: 'primary', name: 'Hauptstrasse', ref: 'A8', maxspeed: '80', bridge: 'yes' } },
+      ] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (u.hostname === 'server.arcgisonline.com') {
+      assert.equal(u.searchParams.get('format'), 'png')
+      return new Response(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]), { status: 200, headers: { 'content-type': 'image/png' } })
+    }
+    if (u.hostname === 'api.kartaview.org') {
+      return new Response(JSON.stringify({ result: { data: [
+        { id: 41, distance: 9.2, autoImgProcessingResult: 'BLURRED', imageLthUrl: 'https://cdn.example/k1l.jpg', heading: 90, shotDate: '2025-01-01' },
+        { id: 42, distance: 15.4, autoImgProcessingResult: 'ORIGINAL', imageLthUrl: 'https://cdn.example/k2l.jpg', imageProcUrl: 'https://cdn.example/k2proc.jpg', heading: 180, shotDate: '2025-02-02' },
+      ] } }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (u.hostname === 'cdn.example') {
+      assert.equal(u.pathname, '/k2l.jpg')
+      return new Response(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00]), { status: 200, headers: { 'content-type': 'image/jpeg' } })
+    }
+    throw new Error(`未预期的 mock URL：${url}`)
+  }
+  const mockAcquire = async ({ service }) => {
+    geoAcquireLog.push(service)
+    return { allowed: true, service, requested: 1, imageId: 'img-mock', usedToday: 1, dailyLimit: 500, usedByImage: 1, perImageLimit: 50 }
+  }
+  const mockDecorate = async text => `【时间提醒】${text}`
+  const mockGeoTools = Object.fromEntries(createGeoTools({ fetchImpl: mockGeoTool, acquire: mockAcquire, decorate: mockDecorate, artifactDir: geoDir })
+    .map(tool => [tool.name, tool]))
+  const geocodeOut = await mockGeoTools.tuxun_geocode.execute({ action: 'search', query: 'Interlaken', count: 1, language: 'zh' })
+  assert.match(geocodeOut, /^【时间提醒】地名检索：Interlaken/)
+  assert.match(geocodeOut, /46\.6863, 7\.8632/)
+  assert.equal(geoAcquireLog.at(-1), 'geocode')
+  const reverseOut = await mockGeoTools.tuxun_geocode.execute({ action: 'reverse', latitude: 46.6863, longitude: 7.8632 })
+  assert.match(reverseOut, /瑞士/)
+  assert.match(reverseOut, /伯恩州/)
+  assert.equal(geoAcquireLog.at(-1), 'geocode')
+  const roadsOut = await mockGeoTools.tuxun_roads.execute({ latitude: 46.6863, longitude: 7.8632 })
+  assert.match(roadsOut, /Höheweg/)
+  assert.match(roadsOut, /\[K4\]/)
+  assert.match(roadsOut, /Hauptstrasse/)
+  assert.match(roadsOut, /桥/)
+  assert.equal(geoAcquireLog.at(-1), 'road')
+  const terrainOut = await mockGeoTools.tuxun_terrain.execute({ latitude: 46.6863, longitude: 7.8632, radiusM: 800, steps: 3 })
+  assert.match(terrainOut, /中心附近高程：600 m|最低 580 m/)
+  assert.match(terrainOut, /最低 580 m/)
+  assert.match(terrainOut, /近似坡度约 1\.8%/)
+  assert.equal(geoAcquireLog.at(-1), 'terrain')
+  const satelliteOut = await mockGeoTools.tuxun_satellite.execute({ latitude: 46.6863, longitude: 7.8632, spanM: 700, size: 512 })
+  const satellitePath = satelliteOut.match(/卫星影像已保存：([^\n]+)/)?.[1]
+  assert.ok(satellitePath?.startsWith(geoDir), '卫星图应保存到注入的 artifactDir')
+  assert.deepEqual([...await readFile(satellitePath)], [0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])
+  assert.match(satelliteOut, /下一步：立刻调用.*read_image/)
+  assert.equal(geoAcquireLog.at(-1), 'satellite')
+  const streetOut = await mockGeoTools.tuxun_streetview.execute({ latitude: 46.6863, longitude: 7.8632 })
+  assert.match(streetOut, /id 42/)
+  assert.match(streetOut, /选中：下标 1，id 42/)
+  assert.match(streetOut, /来自 imageLthUrl/)
+  const streetPath = streetOut.match(/图片已保存：(.+?)（/)?.[1]
+  assert.ok(streetPath?.startsWith(geoDir), '街景图应保存到注入的 artifactDir')
+  assert.deepEqual([...await readFile(streetPath)], [0xff, 0xd8, 0xff, 0xe0, 0x00])
+  assert.equal(geoAcquireLog.at(-1), 'streetview')
+  const geoCallsBeforeInvalid = geoAcquireLog.length
+  assert.match(await mockGeoTools.tuxun_geocode.execute({ action: 'search' }), /无法执行：search 需要非空 query/)
+  assert.equal(geoAcquireLog.length, geoCallsBeforeInvalid, '参数校验失败不能先扣配额')
+  const deniedGeo = Object.fromEntries(createGeoTools({
+    fetchImpl: mockGeoTool, acquire: async () => ({ allowed: false, reason: 'service_disabled', service: 'satellite' }), decorate: mockDecorate,
+  }).map(tool => [tool.name, tool]))
+  const deniedGeoOut = await deniedGeo.tuxun_satellite.execute({ latitude: 46.6, longitude: 7.8 })
+  assert.match(deniedGeoOut, /^【时间提醒】配额闸门未放行：外部服务 satellite 已停用/)
+  assert.ok(!deniedGeoOut.includes('已保存'))
+
+  // ---- 参数面板：校验、原子保存、Host GET/POST 路由（全部在临时策略文件上） ----
   process.env.DSH_TUXUN_POLICY_FILE = path.join(tempState, 'quota-policy.json')
   assert.equal(validatePolicyDocument(originalPolicy).dailyImageLimit, 10)
   assert.equal(validatePolicyDocument(originalPolicy).perImageTimeMinutes, 15)
@@ -398,6 +499,10 @@ try {
     },
     quotaChecks: { perImageBase: 50, approvedExtra: 1, dailyUsed: 51, dailyLimit: 500, imageLimit: 10 },
     ledgerChecks: { hypotheses: exported.hypotheses.length, evidence: exported.evidence.length },
+    geoChecks: {
+      tools: Object.keys(mockGeoTools), autoReserved: geoAcquireLog,
+      satelliteSaved: Boolean(satellitePath), streetSaved: Boolean(streetPath),
+    },
     panelChecks: { saved: 12, routeGet: got.status, routePost: posted.status, routeRefused: refused.status },
     timeChecks: {
       defaultPerImageMinutes: 15, defaultDailyMinutes: 180, warnPercent: 80,

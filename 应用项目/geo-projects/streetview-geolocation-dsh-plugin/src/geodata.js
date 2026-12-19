@@ -1,0 +1,503 @@
+/**
+ * 图寻模式 · 计划 4 的外部地理查询工具。
+ *
+ * 全部走当前网络实测可达的免 Key 公共服务，每次工具调用在真发请求前
+ * 由本模块内部登记 tuxun_quota（geocode / road / terrain / satellite / streetview）。
+ * 模型直接调用这些工具即可，不要再手动 acquire 一遍；重试和拍照失败不退额度。
+ */
+import { mkdir, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { acquireQuota, formatAcquireResult, QuotaError } from './quota.js'
+
+export class GeoError extends Error {}
+
+const OVERPASS_URL = 'https://overpass.openstreetmap.fr/api/interpreter'
+const KARTAVIEW_URL = 'https://api.kartaview.org/2.0/photo/'
+const NOMINATIM = 'https://geocoding-api.open-meteo.com/v1/search'
+const REVERSE_URL = 'https://api.bigdatacloud.net/data/reverse-geocode-client'
+const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation'
+const SATELLITE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export'
+const USER_AGENT = 'dsh-tuxun-plugin/0.6 (geolocation research; contact: local user)'
+const ATTR_SOURCE = '包含 © OpenStreetMap 贡献者，ODbL'
+let artifactSeq = 0
+
+function artifactDirectory() {
+  const configured = String(process.env.DSH_TUXUN_ARTIFACT_DIR ?? '').trim()
+  return configured ? path.resolve(configured) : path.join(os.tmpdir(), 'dsh-tuxun-artifacts')
+}
+
+function errorText(err) {
+  const msg = err?.name === 'AbortError' || err?.name === 'TimeoutError'
+    ? '请求超时'
+    : String(err?.message ?? err ?? '未知错误')
+  return msg.length > 260 ? `${msg.slice(0, 260)}…` : msg
+}
+
+async function request(url, options = {}, fetchImpl = globalThis.fetch, timeoutMs = 20000) {
+  try {
+    return await fetchImpl(url, { ...options, signal: AbortSignal.timeout(timeoutMs) })
+  } catch (err) {
+    throw new GeoError(errorText(err))
+  }
+}
+
+async function jsonFrom(response) {
+  let text = ''
+  try {
+    text = await response.text()
+  } catch {
+    text = ''
+  }
+  if (!response.ok) {
+    const short = text.replace(/\s+/g, ' ').trim().slice(0, 180)
+    throw new GeoError(`HTTP ${response.status}${short ? `：${short}` : ''}`)
+  }
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new GeoError('返回内容不是有效 JSON')
+  }
+}
+
+function numberArg(args, name, { fallback, min = -Infinity, max = Infinity } = {}) {
+  const raw = args?.[name]
+  if (raw === undefined || raw === null || raw === '') {
+    if (fallback !== undefined) return fallback
+    throw new GeoError(`缺少参数 ${name}`)
+  }
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new GeoError(`${name} 必须是 ${min}–${max} 之间的数字（收到 ${raw}）`)
+  }
+  return value
+}
+
+function intArg(args, name, { fallback, min, max }) {
+  const value = numberArg(args, name, { fallback, min, max })
+  if (!Number.isInteger(value)) throw new GeoError(`${name} 必须是整数`)
+  return value
+}
+
+function coordinateArgs(args) {
+  const latitude = numberArg(args, 'latitude', { min: -90, max: 90 })
+  const longitude = numberArg(args, 'longitude', { min: -180, max: 180 })
+  return { latitude, longitude }
+}
+
+function round(value, digits = 6) {
+  const f = 10 ** digits
+  return Math.round(value * f) / f
+}
+
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const rad = d => d * Math.PI / 180
+  const dLat = rad(lat2 - lat1)
+  const dLon = rad(lon2 - lon1)
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2
+  return 6371008.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+function cleanText(value, max = 180) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+}
+
+async function saveImage(prefix, buffer, contentType) {
+  const dir = artifactDirectory()
+  await mkdir(dir, { recursive: true })
+  const ext = /jpe?g/i.test(contentType) ? 'jpg' : 'png'
+  const file = path.join(dir, `${prefix}-${Date.now()}-${++artifactSeq}.${ext}`)
+  await writeFile(file, buffer)
+  return file
+}
+
+/** 调外部数据前先预占一次配额；拒绝时原样返回闸门说明，不发请求。 */
+async function external({ service, purpose, decorate, acquire = acquireQuota, fetchImpl = globalThis.fetch, fn }) {
+  let grant
+  try {
+    grant = await acquire({ service, units: 1, purpose })
+  } catch (err) {
+    if (err instanceof QuotaError) return decorate(`无法执行：${err.message}`)
+    throw err
+  }
+  if (!grant.allowed) return decorate(formatAcquireResult(grant))
+  try {
+    return decorate(await fn(grant))
+  } catch (err) {
+    if (err instanceof QuotaError) return decorate(`无法执行：${err.message}`)
+    if (err instanceof GeoError) {
+      return decorate(`${err.message}\n注意：本次 ${service} 配额已预占 1 次（按策略失败不退）；不要立即重复同一请求，先核对参数或向用户说明。`)
+    }
+    throw err
+  }
+}
+
+function schema(name, description, properties, required = []) {
+  return {
+    name,
+    description,
+    parameters: { type: 'object', properties, ...(required.length ? { required } : {}) },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+  }
+}
+
+/**
+ * 创建五个地理查询工具。fetchImpl / acquire / decorate / artifactDir 可注入，
+ * 便于离线自检；正常运行使用 global fetch 与真实配额状态。
+ */
+export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...args), acquire = acquireQuota, decorate = async text => text, artifactDir = null } = {}) {
+  if (artifactDir) process.env.DSH_TUXUN_ARTIFACT_DIR = artifactDir
+
+  const geocode = schema('tuxun_geocode', '把候选地名转为经纬度，或把经纬度反查为行政区。内部自动登记 1 次 geocode 配额，直接调用即可，不要再手动 tuxun_quota acquire。action="search" 用 query 查地名（如 “Interlaken”“巴西 圣保罗”）；action="reverse" 用 latitude/longitude 查国家、一级行政区、城市、邮编。结果只是地理字典，地名同名很常见，需结合图片证据；不返回道路级导航。', {
+    action: { type: 'string', description: 'search 查地名坐标 / reverse 坐标反查行政区', enum: ['search', 'reverse'] },
+    query: { type: 'string', description: 'search：地名、城市、区县名，可中英文' },
+    count: { type: 'number', description: 'search：返回条数 1–8，默认 5' },
+    language: { type: 'string', description: 'search：结果语言代码，如 zh、en（默认 zh）' },
+    latitude: { type: 'number', description: 'reverse：纬度 -90–90' },
+    longitude: { type: 'number', description: 'reverse：经度 -180–180' },
+  }, ['action'])
+
+  geocode.execute = async (args = {}) => {
+    const action = String(args.action ?? '').trim().toLowerCase()
+    if (!['search', 'reverse'].includes(action)) return decorate('无法执行：action 只能是 search 或 reverse。')
+    try {
+      if (action === 'search') {
+        const query = cleanText(args.query, 120)
+        if (!query) throw new GeoError('search 需要非空 query')
+        const count = intArg(args, 'count', { fallback: 5, min: 1, max: 8 })
+        const language = String(args.language ?? 'zh').trim() || 'zh'
+        if (!/^[a-zA-Z]{2,3}$/.test(language)) throw new GeoError('language 应为 zh、en 这类 2–3 位语言码')
+        return await external({
+          service: 'geocode', purpose: `地名转坐标：${query.slice(0, 40)}`, decorate, acquire, fetchImpl,
+          fn: async () => {
+            const url = new URL(NOMINATIM)
+            url.searchParams.set('name', query)
+            url.searchParams.set('count', String(count))
+            url.searchParams.set('language', language)
+            url.searchParams.set('format', 'json')
+            const data = await jsonFrom(await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }, fetchImpl))
+            const rows = Array.isArray(data?.results) ? data.results : []
+            if (!rows.length) return `地名检索无结果：${query}。试着去掉区县名/换当地语言/只留城市名；仍无结果可用 web_search 查行政区坐标。`
+            const lines = [`地名检索：${query}（${language}，共 ${rows.length} 条；坐标 0–1 就够，不要连续重复同词调用）`]
+            rows.forEach((r, i) => {
+              const admin = [r.admin1, r.admin2, r.admin3].filter(Boolean).join(' / ')
+              const extra = [r.elevation != null ? `海拔 ${r.elevation} m` : null, r.population ? `人口 ${r.population}` : null, r.postcode ?? null].filter(Boolean).join('；')
+              lines.push(`${i + 1}. ${r.name ?? '—'}（${r.country ?? '—'} ${r.country_code ?? ''}）${admin ? ` — ${admin}` : ''}`)
+              lines.push(`   坐标：${round(Number(r.latitude), 6)}, ${round(Number(r.longitude), 6)}；类型：${r.feature_code ?? '—'}${extra ? `；${extra}` : ''}`)
+            })
+            lines.push('来源：Open-Meteo Geocoding（GeoNames）；用于定位候选范围，同名地名需靠其它证据筛选。')
+            return lines.join('\n')
+          },
+        })
+      }
+      const { latitude, longitude } = coordinateArgs(args)
+      return await external({
+        service: 'geocode', purpose: `坐标反查行政区：${round(latitude, 4)},${round(longitude, 4)}`, decorate, acquire, fetchImpl,
+        fn: async () => {
+          const url = new URL(REVERSE_URL)
+          url.searchParams.set('latitude', String(latitude))
+          url.searchParams.set('longitude', String(longitude))
+          url.searchParams.set('localityLanguage', 'zh')
+          const data = await jsonFrom(await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }, fetchImpl))
+          const lines = [
+            `坐标反查：${round(latitude, 6)}, ${round(longitude, 6)}`,
+            `国家/地区：${data.countryName ?? '—'}（${data.countryCode ?? '—'}）${data.continent ? `；大洲：${data.continent}` : ''}`,
+            `一级行政区：${data.principalSubdivision ?? '—'}${data.principalSubdivisionCode ? `（${data.principalSubdivisionCode}）` : ''}`,
+            `城市/区县：${data.city ?? data.locality ?? '—'}${data.locality && data.locality !== data.city ? `；locality：${data.locality}` : ''}`,
+            `邮编：${data.postcode ?? '—'}；经纬度：${data.latitude ?? latitude}, ${data.longitude ?? longitude}`,
+            '来源：BigDataCloud 反向地理编码（OpenStreetMap 等公开地名库）；边界附近可能有行政归属误差，用路网/卫星核对。',
+          ]
+          return lines.join('\n')
+        },
+      })
+    } catch (err) {
+      if (err instanceof GeoError) return decorate(`无法执行：${err.message}`)
+      throw err
+    }
+  }
+
+  const roads = schema('tuxun_roads', '查询坐标周围的路网：用 Overpass API 取指定半径内的 OSM 道路，返回路名、道路编号（ref）、道路等级、路面、限速、单双行、桥梁/隧道等，并按距中心排序汇总。内部自动登记 1 次 road 配额，直接调用即可。半径默认 300 米，最大 2000 米；这是查证候选城镇/路口，不是全城或全球批量导出。输出为道路中心点距离，不是路缘距离。', {
+    latitude: { type: 'number' }, longitude: { type: 'number' },
+    radiusM: { type: 'number', description: '查询半径（米），20–2000，默认 300' },
+    limit: { type: 'number', description: '最多读取多少条 OSM 道路元素，5–100，默认 35' },
+  }, ['latitude', 'longitude'])
+
+  roads.execute = async (args = {}) => {
+    let p
+    try {
+      const { latitude, longitude } = coordinateArgs(args)
+      const radiusM = intArg(args, 'radiusM', { fallback: 300, min: 20, max: 2000 })
+      const limit = intArg(args, 'limit', { fallback: 35, min: 5, max: 100 })
+      p = { latitude, longitude, radiusM, limit }
+    } catch (err) {
+      if (err instanceof GeoError) return decorate(`无法执行：${err.message}`)
+      throw err
+    }
+    return external({
+      service: 'road', purpose: `路网查询 ${round(p.latitude, 4)},${round(p.longitude, 4)} 半径${p.radiusM}m`, decorate, acquire, fetchImpl,
+      fn: async () => {
+        const ql = `[out:json][timeout:15];way(around:${p.radiusM},${p.latitude},${p.longitude})[highway];out tags center ${p.limit};`
+        const body = 'data=' + encodeURIComponent(ql)
+        const endpoint = String(process.env.DSH_TUXUN_OVERPASS_URL ?? '').trim() || OVERPASS_URL
+        const response = await request(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': USER_AGENT, Accept: 'application/json' },
+          body,
+        }, fetchImpl, 25000)
+        const data = await jsonFrom(response)
+        const elements = Array.isArray(data?.elements) ? data.elements : []
+        if (!elements.length) return `路网查询：中心 ${round(p.latitude, 6)}, ${round(p.longitude, 6)}，半径 ${p.radiusM} m，OSM 未返回道路。可能在海面/无人区、坐标有误、道路未录入，或镜像暂不可用；不要直接推断国家。`
+        const rows = elements.map(el => {
+          const tags = el.tags ?? {}
+          const lat = Number(el.center?.lat ?? el.lat)
+          const lon = Number(el.center?.lon ?? el.lon)
+          const distance = Number.isFinite(lat) && Number.isFinite(lon) ? Math.round(haversineMeters(p.latitude, p.longitude, lat, lon)) : null
+          return { id: el.id, lat, lon, distance, tags }
+        }).filter(row => row.tags.highway)
+        const count = new Map()
+        const names = new Set()
+        const refs = new Set()
+        for (const row of rows) {
+          count.set(row.tags.highway, (count.get(row.tags.highway) ?? 0) + 1)
+          if (row.tags.name) names.add(row.tags.name)
+          if (row.tags.ref) refs.add(row.tags.ref)
+        }
+        const fmtCounts = label => [...label.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}×${v}`).join('、')
+        const lines = [
+          `路网查询：中心 ${round(p.latitude, 6)}, ${round(p.longitude, 6)}，半径 ${p.radiusM} m，取到 ${rows.length} 条道路元素（最多 ${p.limit}${rows.length >= p.limit ? '，已到上限，可缩小半径或提高 limit' : ''}）。`,
+          `等级分布：${fmtCounts(count) || '—'}`,
+          `不同路名 ${names.size} 个：${[...names].slice(0, 20).join(' / ') || '（无路名）'}`,
+          `道路编号 ref ${refs.size} 个：${[...refs].slice(0, 20).join(' / ') || '（无编号）'}`,
+        ]
+        const sorted = rows.filter(r => r.distance != null).sort((a, b) => a.distance - b.distance).slice(0, 16)
+        lines.push('最近的道路（按 way 中心点距离）：')
+        sorted.forEach((row, i) => {
+          const t = row.tags
+          const facts = [
+            t.surface ? `路面 ${t.surface}` : null, t.maxspeed ? `限速 ${t.maxspeed}` : null,
+            t.oneway ? `单行 ${t.oneway}` : null, t.lanes ? `车道 ${t.lanes}` : null,
+            t.bridge ? '桥' : null, t.tunnel ? '隧道' : null, t.access ? `通行 ${t.access}` : null,
+          ].filter(Boolean).join('；')
+          lines.push(`${i + 1}. ${t.name ?? '（无路名）'}${t.ref ? ` [${t.ref}]` : ''} — ${t.highway}${row.distance != null ? `；中心距 ${row.distance} m` : ''}${facts ? `；${facts}` : ''}`)
+        })
+        lines.push(`来源：Overpass API / ${ATTR_SOURCE}。只列最近子集；路名拼写、编号可直接用来做引擎搜索，但众包地图可能缺路或滞后。`)
+        return lines.join('\n')
+      },
+    })
+  }
+
+  const terrain = schema('tuxun_terrain', '查询坐标周围的局地高程（地形）。一次请求取中心及周边 N×N 均匀网格的近似海拔；输出高程矩阵、高差、极值位置和中心近似坡度/坡向。内部自动登记 1 次 terrain 配额，直接调用即可。数据源是免费全球 90 米级格网，只能辅助判断山地/平原/谷地/坡度，不能测建筑高度或当测绘；步长 N=3（默认）或更大一点更快看趋势。', {
+    latitude: { type: 'number' }, longitude: { type: 'number' },
+    radiusM: { type: 'number', description: '采样半幅（米），100–50000，默认 800' },
+    steps: { type: 'number', description: '每边点数 1–7，默认 3（3×3=9 点；7×7=49 点）' },
+  }, ['latitude', 'longitude'])
+
+  terrain.execute = async (args = {}) => {
+    let p
+    try {
+      const { latitude, longitude } = coordinateArgs(args)
+      const radiusM = intArg(args, 'radiusM', { fallback: 800, min: 100, max: 50000 })
+      const steps = intArg(args, 'steps', { fallback: 3, min: 1, max: 7 })
+      p = { latitude, longitude, radiusM, steps }
+    } catch (err) {
+      if (err instanceof GeoError) return decorate(`无法执行：${err.message}`)
+      throw err
+    }
+    return external({
+      service: 'terrain', purpose: `地形高程 ${round(p.latitude, 4)},${round(p.longitude, 4)} 范围±${p.radiusM}m`, decorate, acquire, fetchImpl,
+      fn: async () => {
+        const n = p.steps
+        const pts = []
+        for (let row = 0; row < n; row++) {
+          const north = n === 1 ? 0 : p.radiusM - (2 * p.radiusM * row) / (n - 1)
+          for (let col = 0; col < n; col++) {
+            const east = n === 1 ? 0 : -p.radiusM + (2 * p.radiusM * col) / (n - 1)
+            const lat = p.latitude + north / 111320
+            const lon = p.longitude + east / (111320 * Math.max(0.01, Math.cos(p.latitude * Math.PI / 180)))
+            pts.push({ lat: Math.max(-90, Math.min(90, lat)), lon, north, east })
+          }
+        }
+        const url = new URL(ELEVATION_URL)
+        url.searchParams.set('latitude', pts.map(x => x.lat.toFixed(6)).join(','))
+        url.searchParams.set('longitude', pts.map(x => x.lon.toFixed(6)).join(','))
+        const data = await jsonFrom(await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }, fetchImpl, 20000))
+        const values = Array.isArray(data?.elevation) ? data.elevation.map(Number) : []
+        if (values.length !== pts.length || values.some(v => !Number.isFinite(v))) throw new GeoError('高程接口返回的点数不匹配或含无效值')
+        const min = Math.min(...values)
+        const max = Math.max(...values)
+        const minIndex = values.indexOf(min)
+        const maxIndex = values.indexOf(max)
+        const lines = [
+          `地形高程查询（Open-Meteo Elevation；约 90 米全球格网，辅助判断地势，不是测绘数据）`,
+          `中心：${round(p.latitude, 6)}, ${round(p.longitude, 6)}；采样范围：中心 ±${p.radiusM} m；${n}×${n} 网格（步长约 ${n > 1 ? Math.round(2 * p.radiusM / (n - 1)) : 0} m）`,
+          ...(n === 1
+            ? [`中心附近高程：${values[0]} m`]
+            : [
+                `高程矩阵（单位为米；每行从北到南，每行内从西到东）：`,
+                ...Array.from({ length: n }, (_, row) => `${row === 0 ? '北' : row === n - 1 ? '南' : ' '} ${values.slice(row * n, row * n + n).map(v => String(v).padStart(6)).join(' ')}`),
+                `最低 ${min} m（约 ${round(pts[minIndex].lat, 5)}, ${round(pts[minIndex].lon, 5)}）；最高 ${max} m（约 ${round(pts[maxIndex].lat, 5)}, ${round(pts[maxIndex].lon, 5)}）；范围内高差约 ${Math.round(max - min)} m。`,
+              ]),
+        ]
+        if (n >= 3) {
+          const mid = Math.floor(n / 2)
+          const stepM = 2 * p.radiusM / (n - 1)
+          const at = (row, col) => values[row * n + col]
+          const dzdx = (at(mid, mid + 1) - at(mid, mid - 1)) / (2 * stepM) * 100
+          const dzdy = (at(mid - 1, mid) - at(mid + 1, mid)) / (2 * stepM) * 100
+          const slopePct = Math.hypot(dzdx, dzdy)
+          const aspect = (Math.atan2(dzdx, dzdy) * 180 / Math.PI + 360) % 360
+          lines.push(`中心处近似坡度约 ${slopePct.toFixed(1)}%（东向升 ${dzdx >= 0 ? '+' : ''}${dzdx.toFixed(1)}%、北向升 ${dzdy >= 0 ? '+' : ''}${dzdy.toFixed(1)}%）；上坡方向约 ${Math.round(aspect)}°（自正北顺时针）。只按低分辨率格网有限差分，只能作山势/谷地辅助。`)
+        }
+        lines.push('来源：Open-Meteo Elevation API（Copernicus DEM 系列免费公开格网）；城市内多为平地，无法判断楼房高度或山在视野哪一侧，需结合卫星图/街景阴影。')
+        return lines.join('\n')
+      },
+    })
+  }
+
+  const satellite = schema('tuxun_satellite', '按经纬度截取一小块真实卫星/航空正射影像，保存成本地图片并返回绝对路径；随后必须用图像读取工具（read_image 等）查看该文件，不能只凭坐标猜图里有什么。内部自动登记 1 次 satellite 配额，直接调用即可。spanM 是影像边长（米，默认 700，100–5000），size 是像素边长（默认 1024，256–2048）。用于核对道路走向、建筑密度、水体、农田/植被纹理等；来源 Esri World Imagery，清晰度和拍摄时间随地区变化。', {
+    latitude: { type: 'number' }, longitude: { type: 'number' },
+    spanM: { type: 'number', description: '影像覆盖边长（米），100–5000，默认 700' },
+    size: { type: 'number', description: '输出像素边长 256–2048，默认 1024' },
+  }, ['latitude', 'longitude'])
+
+  satellite.execute = async (args = {}) => {
+    let p
+    try {
+      const { latitude, longitude } = coordinateArgs(args)
+      const spanM = numberArg(args, 'spanM', { fallback: 700, min: 100, max: 5000 })
+      const size = intArg(args, 'size', { fallback: 1024, min: 256, max: 2048 })
+      p = { latitude, longitude, spanM, size }
+    } catch (err) {
+      if (err instanceof GeoError) return decorate(`无法执行：${err.message}`)
+      throw err
+    }
+    return external({
+      service: 'satellite', purpose: `卫星影像裁片 ${round(p.latitude, 4)},${round(p.longitude, 4)} ±${Math.round(p.spanM / 2)}m`, decorate, acquire, fetchImpl,
+      fn: async () => {
+        const halfLat = (p.spanM / 2) / 111320
+        const halfLon = (p.spanM / 2) / (111320 * Math.max(0.01, Math.cos(p.latitude * Math.PI / 180)))
+        const west = p.longitude - halfLon
+        const south = Math.max(-85, p.latitude - halfLat)
+        const east = p.longitude + halfLon
+        const north = Math.min(85, p.latitude + halfLat)
+        const url = new URL(SATELLITE_URL)
+        url.searchParams.set('bbox', `${west.toFixed(6)},${south.toFixed(6)},${east.toFixed(6)},${north.toFixed(6)}`)
+        url.searchParams.set('bboxSR', '4326')
+        url.searchParams.set('imageSR', '4326')
+        url.searchParams.set('size', `${p.size},${p.size}`)
+        url.searchParams.set('format', 'png')
+        url.searchParams.set('f', 'image')
+        const response = await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'image/png' } }, fetchImpl, 30000)
+        const contentType = String(response.headers?.get?.('content-type') ?? '')
+        const buf = Buffer.from(await response.arrayBuffer())
+        if (!response.ok || !/^image\//i.test(contentType) || !buf.length) {
+          const short = buf.toString('utf8').replace(/\s+/g, ' ').slice(0, 160)
+          throw new GeoError(`卫星影像接口 HTTP ${response.status}（${contentType || '无内容类型'}）${short ? `：${short}` : ''}`)
+        }
+        const file = await saveImage('satellite', buf, contentType)
+        return [
+          `卫星影像已保存：${file}`,
+          `中心：${round(p.latitude, 6)}, ${round(p.longitude, 6)}；覆盖约 ${p.spanM} m × ${p.spanM} m；像素 ${p.size}×${p.size}；${Math.round(buf.length / 1024)} KB。`,
+          '下一步：立刻调用可用的 read_image（或 read）工具读取这个绝对路径，看完再记证据；不要仅凭坐标或想象图内内容下结论。',
+          '来源：Esri World Imagery（Esri、Maxar、Earthstar Geographics 等）；真彩色影像随地区清晰度和拍摄日期不同。此图仅用于定位核对，是否可再分发请自行核对 Esri 署名与使用条款。',
+        ].join('\n')
+      },
+    })
+  }
+
+  const streetview = schema('tuxun_streetview', '查询坐标附近的 KartaView 众包街景照片（免 Key，覆盖全球但不均匀），返回照片列表，并默认把选中的一张下载到本地，再用 read_image 等工具查看。内部自动登记 1 次 streetview 配额，直接调用即可。参数 latitude/longitude；zoomLevel 默认 16（数字大些更靠近）；limit 最多列 1–8 张；download 默认 true；pick 可指定按距离排序的第几张（0 起，默认选第一张非模糊的）。若没有照片或照片被标 BLURRED，要如实说明；不是 Google 街景，也不保证有连续可移动的全景。', {
+    latitude: { type: 'number' }, longitude: { type: 'number' },
+    zoomLevel: { type: 'number', description: '搜索缩放级别 12–18，默认 16（越大范围越小）' },
+    limit: { type: 'number', description: '最多列 1–8 张，默认 5' },
+    download: { type: 'boolean', description: '是否下载选中照片到本地，默认 true' },
+    pick: { type: 'number', description: '可选：按距离排序的照片下标（0 起）' },
+  }, ['latitude', 'longitude'])
+
+  streetview.execute = async (args = {}) => {
+    let p
+    try {
+      const { latitude, longitude } = coordinateArgs(args)
+      const zoomLevel = Math.round(numberArg(args, 'zoomLevel', { fallback: 16, min: 12, max: 18 }))
+      const limit = intArg(args, 'limit', { fallback: 5, min: 1, max: 8 })
+      const download = args.download === undefined ? true : args.download === true || args.download === 'true'
+      const pick = args.pick === undefined || args.pick === null || args.pick === '' ? null : intArg(args, 'pick', { min: 0, max: 7 })
+      p = { latitude, longitude, zoomLevel, limit, download, pick }
+    } catch (err) {
+      if (err instanceof GeoError) return decorate(`无法执行：${err.message}`)
+      throw err
+    }
+    return external({
+      service: 'streetview', purpose: `KartaView 街景 ${round(p.latitude, 4)},${round(p.longitude, 4)} z${p.zoomLevel}`, decorate, acquire, fetchImpl,
+      fn: async () => {
+        const url = new URL(KARTAVIEW_URL)
+        url.searchParams.set('lat', String(p.latitude))
+        url.searchParams.set('lng', String(p.longitude))
+        url.searchParams.set('zoomLevel', String(p.zoomLevel))
+        url.searchParams.set('join', 'sequence')
+        url.searchParams.set('orderBy', 'id')
+        url.searchParams.set('orderDirection', 'desc')
+        const data = await jsonFrom(await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }, fetchImpl, 20000))
+        const all = (Array.isArray(data?.result?.data) ? data.result.data : []).map(x => ({ ...x, _dist: Number(x.distance) }))
+        all.sort((a, b) => (Number.isFinite(a._dist) ? a._dist : 1e12) - (Number.isFinite(b._dist) ? b._dist : 1e12))
+        if (!all.length) return `街景查询：${round(p.latitude, 6)}, ${round(p.longitude, 6)} 附近 KartaView 没有返回照片。可能该地无众包覆盖，或 zoomLevel 太近；可试 z14/z12 或换线索。不要推断该地无街景（Google 等另有覆盖）。`
+        const rows = all.slice(0, p.limit)
+        const lines = [`KartaView 街景查询：${round(p.latitude, 6)}, ${round(p.longitude, 6)}，zoomLevel ${p.zoomLevel}，返回 ${all.length} 张，按距离列前 ${rows.length} 张：`]
+        rows.forEach((x, i) => {
+          const flags = [x.autoImgProcessingResult ? `处理状态 ${x.autoImgProcessingResult}` : null, x.qualityLevel != null ? `quality ${x.qualityLevel}` : null].filter(Boolean).join('；')
+          lines.push(`${i}. id ${x.id}；距离 ${Number.isFinite(x._dist) ? Math.round(x._dist) + ' m' : '—'}；拍摄 ${x.shotDate ?? x.dateAdded ?? '—'}；朝向 ${x.heading ?? '—'}°；${x.width ?? '?'}×${x.height ?? '?'}；${flags || '质量未标注'}；sequence ${x.sequenceId ?? '—'}`)
+        })
+        let chosen = p.pick
+        if (chosen != null && chosen >= rows.length) {
+          lines.push(`指定的 pick=${chosen} 超出返回张数（0–${rows.length - 1}），未下载。`)
+          chosen = null
+        } else if (chosen == null) {
+          const good = rows.findIndex(x => String(x.autoImgProcessingResult ?? '').toUpperCase() !== 'BLURRED')
+          chosen = good >= 0 ? good : 0
+        }
+        if (chosen == null) return lines.join('\n') + '\n（未下载图片；可把已有图片 URL 交用户或换坐标。）'
+        const sel = rows[chosen]
+        lines.push(`选中：下标 ${chosen}，id ${sel.id}（${String(sel.autoImgProcessingResult ?? '').toUpperCase() === 'BLURRED' ? '被标 BLURRED，画质可能已模糊，仍可能看出大致环境' : '非模糊标记'}）。`)
+        if (p.download) {
+          // KartaView 的 imageProcUrl 在部分照片上返回 HTTP 500；实测 imageLthUrl（约 1K 级）最稳，
+          // 其次缩略图，最后才试处理图。同一次配额内按可靠性顺序回退，不额外扣额度。
+          const candidates = [
+            ['imageLthUrl', sel.imageLthUrl],
+            ['imageThUrl', sel.imageThUrl],
+            ['imageProcUrl', sel.imageProcUrl],
+          ].filter(([, url]) => typeof url === 'string' && /^https?:\/\//i.test(url))
+          if (!candidates.length) {
+            lines.push('该照片没有可下载的图片 URL；仅能用上方元数据。')
+          } else {
+            const failures = []
+            let saved = false
+            for (const [sourceKey, imageUrl] of candidates) {
+              try {
+                const response = await request(imageUrl, { headers: { 'User-Agent': USER_AGENT, Accept: 'image/jpeg' } }, fetchImpl, 30000)
+                const ct = String(response.headers?.get?.('content-type') ?? '')
+                const buf = response.ok ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0)
+                if (!response.ok || !/^image\//i.test(ct) || !buf.length) {
+                  failures.push(`${sourceKey} HTTP ${response.status}${ct ? ` ${ct}` : ''}`)
+                  continue
+                }
+                const file = await saveImage('kartaview', buf, ct)
+                lines.push(`图片已保存：${file}（${Math.round(buf.length / 1024)} KB，来自 ${sourceKey}）`)
+                lines.push('下一步：立刻用可用的 read_image（或 read）工具读取这个绝对路径查看；图像来自众包，车牌/人脸可能模糊，不要假装看清。')
+                saved = true
+                break
+              } catch (err) {
+                failures.push(`${sourceKey} ${errorText(err)}`)
+              }
+            }
+            if (!saved) throw new GeoError(`街景图片下载失败（${failures.join('；')}）`)
+          }
+        }
+        lines.push('来源：KartaView（众包街景，多为 CC BY-SA，请保留照片 id/sequence 线索）；不是 Google 街景，覆盖稀疏且可能较旧。')
+        return lines.join('\n')
+      },
+    })
+  }
+
+  return [geocode, roads, terrain, satellite, streetview]
+}
+
+export const GEO_TOOL_NAMES = ['tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview']

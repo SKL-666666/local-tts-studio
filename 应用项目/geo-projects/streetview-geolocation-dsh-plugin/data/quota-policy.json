@@ -6,8 +6,9 @@
   "dailyTimeMinutes": 180,
   "timeWarnPercent": 80,
   "enforceTimeBudget": true,
-  "note": "每日图片任务上限 10；每张图对每个外部服务的调用上限 = floor(该服务每日免费额度 × 10%)。时间预算为墙钟时间（开案到封案，离开请封案）：默认单图 15 分钟、每日累计 180 分钟；到 80% 提醒，到点后若 enforceTimeBudget 开启则拒绝新的 acquire。下面的 dailyLimit 是本地默认预算（500），接入具体免费 Key 后应改为该服务的真实每日免费额度。配额账本只统计经 tuxun_quota acquire 预留/批准的调用。",
+  "note": "每日图片任务上限 10；每张图对每个外部服务的调用上限 = floor(该服务每日免费额度 × 10%)。时间预算为墙钟时间（开案到封案，离开请封案）：默认单图 15 分钟、每日累计 180 分钟；到 80% 提醒，到点后若 enforceTimeBudget 开启则拒绝新的 acquire。下面的 dailyLimit 是本地保守预算（500），接入具体免费 Key 后应改为该服务的真实每日免费额度。配额账本只统计经 tuxun_quota acquire 预留/批准的调用；tuxun_geocode/tuxun_roads/tuxun_terrain/tuxun_satellite/tuxun_streetview 五个数据工具在真正联网前会自动登记 1 次对应服务，模型直接调用它们即可。",
   "services": {
+    "geocode": { "label": "地名/坐标互查", "dailyLimit": 500, "unit": "次查询", "enabled": true },
     "satellite": { "label": "卫星/航拍影像", "dailyLimit": 500, "unit": "次查询", "enabled": true },
     "streetview": { "label": "街景/全景取图", "dailyLimit": 500, "unit": "次查询", "enabled": true },
     "road": { "label": "路网/矢量瓦片", "dailyLimit": 500, "unit": "次查询", "enabled": true },

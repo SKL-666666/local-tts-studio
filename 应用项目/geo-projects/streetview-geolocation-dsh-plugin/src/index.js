@@ -5,6 +5,7 @@
 import { browseCatalog, readArticle, searchKnowledge, SEARCH_MODE_LABELS } from './knowledge.js'
 import { registerTuxunCommands } from './commands.js'
 import { registerConfigRoute } from './config-route.js'
+import { createGeoTools } from './geodata.js'
 import {
   LedgerError, addEvidence, addHypothesis, addNextCheck, closeCase, formatLedger,
   getLedger, openCase, updateEvidence, updateHypothesis,
@@ -45,6 +46,10 @@ async function withTimeNotice(text) {
   const notice = await currentTimeNotice()
   return notice ? `${text}\n\n${notice}` : text
 }
+
+// 计划 4：真正接上外部地理数据（不是只登记服务名）。它们内部自行预占配额；
+// 统一在这里给结果附带时间预算提醒。
+const geoTools = createGeoTools({ decorate: withTimeNotice })
 
 function formatSearch(result, limit) {
   const { query, total, hits } = result
@@ -344,7 +349,7 @@ const quotaTool = makeTool({
   },
 })
 
-export const tools = [searchTool, readTool, catalogTool, ledgerTool, quotaTool]
+export const tools = [searchTool, readTool, catalogTool, ledgerTool, quotaTool, ...geoTools]
 
 export function apply(ctx, config = {}) {
   // bundle 中的常驻 UI 桥接实例只提供参数面板的 Host 路由；
