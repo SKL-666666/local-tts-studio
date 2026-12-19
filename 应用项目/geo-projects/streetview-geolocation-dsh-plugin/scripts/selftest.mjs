@@ -281,10 +281,12 @@ try {
       })
     }
     if (u.hostname === 'overpass.openstreetmap.fr') {
-      assert.match(decodeURIComponent(String(options.body).replace(/^data=/, '')), /way\(around:300,46\.6863,7\.8632\)\[highway\]/)
+      const ql = decodeURIComponent(String(options.body).replace(/^data=/, ''))
+      assert.match(ql, /way\(around:300,46\.6863,7\.8632\)\[highway\]/)
+      assert.match(ql, /out tags geom 35/)
       return new Response(JSON.stringify({ elements: [
-        { id: 11, type: 'way', center: { lat: 46.6864, lon: 7.8633 }, tags: { highway: 'residential', name: 'Höheweg', ref: 'K4', surface: 'asphalt' } },
-        { id: 12, type: 'way', center: { lat: 46.6866, lon: 7.8636 }, tags: { highway: 'primary', name: 'Hauptstrasse', ref: 'A8', maxspeed: '80', bridge: 'yes' } },
+        { id: 11, type: 'way', center: { lat: 46.6864, lon: 7.8633 }, geometry: [{ lat: 46.6863, lon: 7.8627 }, { lat: 46.6863, lon: 7.8639 }], tags: { highway: 'residential', name: 'Höheweg', ref: 'K4', surface: 'asphalt' } },
+        { id: 12, type: 'way', center: { lat: 46.6866, lon: 7.8636 }, geometry: [{ lat: 46.6860, lon: 7.8630 }, { lat: 46.6869, lon: 7.8642 }], tags: { highway: 'primary', name: 'Hauptstrasse', ref: 'A8', maxspeed: '80', bridge: 'yes' } },
       ] }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
     if (u.hostname === 'server.arcgisonline.com') {
@@ -323,6 +325,8 @@ try {
   assert.match(roadsOut, /\[K4\]/)
   assert.match(roadsOut, /Hauptstrasse/)
   assert.match(roadsOut, /桥/)
+  assert.match(roadsOut, /最近路段走向 90°\/270°（轴线，正北顺时针）；最近点距 0 m/)
+  assert.match(roadsOut, /最近路段走向 42°\/222°（轴线，正北顺时针）/)
   assert.equal(geoAcquireLog.at(-1), 'road')
   const terrainOut = await mockGeoTools.tuxun_terrain.execute({ latitude: 46.6863, longitude: 7.8632, radiusM: 800, steps: 3 })
   assert.match(terrainOut, /中心附近高程：600 m|最低 580 m/)

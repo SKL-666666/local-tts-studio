@@ -102,6 +102,35 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
   return 6371008.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
+/** 最近路段几何：最近点距离与该段的无向轴线方位（0–359°，正北顺时针）。 */
+function nearestRoadGeometry(points, queryLat, queryLon) {
+  const pts = Array.isArray(points)
+    ? points.map(p => ({ lat: Number(p?.lat), lon: Number(p?.lon) })).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon))
+    : []
+  if (pts.length < 2) return null
+  const mLat = 111320
+  const mLon = 111320 * Math.max(0.01, Math.cos(queryLat * Math.PI / 180))
+  const xy = pts.map(p => ({ x: (p.lon - queryLon) * mLon, y: (p.lat - queryLat) * mLat }))
+  let best = null
+  for (let i = 1; i < xy.length; i++) {
+    const a = xy[i - 1]
+    const b = xy[i]
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const len2 = dx * dx + dy * dy
+    if (len2 < 0.01) continue
+    const t = Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / len2))
+    const px = a.x + t * dx
+    const py = a.y + t * dy
+    const dist = Math.hypot(px, py)
+    if (!best || dist < best.distance) {
+      const bearing = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360
+      best = { distance: dist, bearing };
+    }
+  }
+  return best
+}
+
 function cleanText(value, max = 180) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 }
@@ -338,7 +367,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     }
   }
 
-  const roads = schema('tuxun_roads', '查询坐标周围的路网：用 Overpass API 取指定半径内的 OSM 道路，返回路名、道路编号（ref）、道路等级、路面、限速、单双行、桥梁/隧道等，并按距中心排序汇总。内部自动登记 1 次 road 配额，直接调用即可。半径默认 300 米，最大 2000 米；这是查证候选城镇/路口，不是全城或全球批量导出。输出为道路中心点距离，不是路缘距离。', {
+  const roads = schema('tuxun_roads', '查询坐标周围的路网并用道路方向做几何匹配：取 Overpass 的 OSM 道路几何，返回路名、编号（ref）、等级、路面、限速、单双行、桥隧，以及每条道路最近路段的轴线走向（0–359° 正北顺时针、无向轴线，如 105°/285° 是同一条直线）与到该最近路段的距离。把截图中主路/岔路相对指南针和相机朝向的方位换算成正北角，再与候选点的道路轴线、岔口夹角、路面和桥对比，只有方位/拓扑/属性同时相符才算支持；不要只因为附近有路就记为匹配。返回最近16条按距离排序，不代表全城。内部自动登记 1 次 road 配额，直接调用即可。半径默认 300 米，最大 2000 米。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     radiusM: { type: 'number', description: '查询半径（米），20–2000，默认 300' },
     limit: { type: 'number', description: '最多读取多少条 OSM 道路元素，5–100，默认 35' },
@@ -358,7 +387,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     return external({
       service: 'road', purpose: `路网查询 ${round(p.latitude, 4)},${round(p.longitude, 4)} 半径${p.radiusM}m`, decorate, acquire, fetchImpl,
       fn: async () => {
-        const ql = `[out:json][timeout:15];way(around:${p.radiusM},${p.latitude},${p.longitude})[highway];out tags center ${p.limit};`
+        const ql = `[out:json][timeout:15];way(around:${p.radiusM},${p.latitude},${p.longitude})[highway];out tags geom ${p.limit};`
         const body = 'data=' + encodeURIComponent(ql)
         const endpoint = String(process.env.DSH_TUXUN_OVERPASS_URL ?? '').trim() || OVERPASS_URL
         const response = await request(endpoint, {
@@ -373,8 +402,11 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
           const tags = el.tags ?? {}
           const lat = Number(el.center?.lat ?? el.lat)
           const lon = Number(el.center?.lon ?? el.lon)
-          const distance = Number.isFinite(lat) && Number.isFinite(lon) ? Math.round(haversineMeters(p.latitude, p.longitude, lat, lon)) : null
-          return { id: el.id, lat, lon, distance, tags }
+          const near = nearestRoadGeometry(el.geometry, p.latitude, p.longitude)
+          const distance = near
+            ? Math.round(near.distance)
+            : (Number.isFinite(lat) && Number.isFinite(lon) ? Math.round(haversineMeters(p.latitude, p.longitude, lat, lon)) : null)
+          return { id: el.id, lat, lon, distance, bearing: near ? near.bearing : null, tags }
         }).filter(row => row.tags.highway)
         const count = new Map()
         const names = new Set()
@@ -392,7 +424,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
           `道路编号 ref ${refs.size} 个：${[...refs].slice(0, 20).join(' / ') || '（无编号）'}`,
         ]
         const sorted = rows.filter(r => r.distance != null).sort((a, b) => a.distance - b.distance).slice(0, 16)
-        lines.push('最近的道路（按 way 中心点距离）：')
+        lines.push('最近的道路（有几何时按最近路段点距离）：')
         sorted.forEach((row, i) => {
           const t = row.tags
           const facts = [
@@ -400,7 +432,10 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
             t.oneway ? `单行 ${t.oneway}` : null, t.lanes ? `车道 ${t.lanes}` : null,
             t.bridge ? '桥' : null, t.tunnel ? '隧道' : null, t.access ? `通行 ${t.access}` : null,
           ].filter(Boolean).join('；')
-          lines.push(`${i + 1}. ${t.name ?? '（无路名）'}${t.ref ? ` [${t.ref}]` : ''} — ${t.highway}${row.distance != null ? `；中心距 ${row.distance} m` : ''}${facts ? `；${facts}` : ''}`)
+          const axis = row.bearing != null
+            ? `；最近路段走向 ${Math.round(row.bearing)}°/${(Math.round(row.bearing) + 180) % 360}°（轴线，正北顺时针）；最近点距 ${row.distance} m`
+            : (row.distance != null ? `；中心距 ${row.distance} m（未拿到几何方向）` : '')
+          lines.push(`${i + 1}. ${t.name ?? '（无路名）'}${t.ref ? ` [${t.ref}]` : ''} — ${t.highway}${axis}${facts ? `；${facts}` : ''}`)
         })
         lines.push(`来源：Overpass API / ${ATTR_SOURCE}。只列最近子集；路名拼写、编号可直接用来做引擎搜索，但众包地图可能缺路或滞后。`)
         return lines.join('\n')
@@ -408,7 +443,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     })
   }
 
-  const terrain = schema('tuxun_terrain', '查询坐标周围的局地高程（地形）。一次请求取中心及周边 N×N 均匀网格的近似海拔；输出高程矩阵、高差、极值位置和中心近似坡度/坡向。自动通道：配置了 OpenTopography API Key 且半径 ≤10000m 时优先用 OpenTopography COP30（Copernicus GLO-30 30 米 DSM，AAIGrid），失败或配额未放行自动回退 Open-Meteo 90 米免 Key；未填 Key 或更大范围直接用免 Key。内部按实际通道自动登记 1 次 terrain_key 或 terrain 配额，模型直接调用即可。仅辅助判断山地/平原/谷地/坡度，不能测建筑高度或当测绘；步长 N=3（默认）。', {
+  const terrain = schema('tuxun_terrain', '查询坐标周围的局地高程（地形）。一次请求取中心及周边 N×N 均匀网格的近似海拔；输出高程矩阵（每行从北到南、每行内从西到东）、高差、极值位置和中心近似坡度/坡向。用法：图里有山/山脊时，先从截图读山峰相对镜头方位、峰数、左右肩高度比例与山形（尖脊/圆丘/台地/层叠），对候选中心取网格；自己把每格换算为相对中心的方位角 atan2(东移, 北移) 和水平距离，再用仰角 atan2(该格高程−中心视高, 距离) 取各方位最大仰角，形成山脊仰角轮廓再与截图比较。用于核对山势/谷地/地形宏观轮廓，不是拿平均海拔或“有山”当匹配；不能测建筑高度、当测绘或单独定坐标。步长 N=3（默认，建议山势用 5–7）；半径默认 800 m，最大 50000 m。上坡方向是局部坡度朝上方位，不等于山脊或视线方位。自动通道：配置了 OpenTopography API Key 且半径 ≤10000m 时优先用 OpenTopography COP30（Copernicus GLO-30 30 米 DSM，AAIGrid），失败或配额未放行自动回退 Open-Meteo 90 米免 Key；未填 Key 或更大范围直接用免 Key。内部按实际通道自动登记 1 次 terrain_key 或 terrain 配额，模型直接调用即可。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     radiusM: { type: 'number', description: '采样半幅（米），100–50000，默认 800' },
     steps: { type: 'number', description: '每边点数 1–7，默认 3（3×3=9 点；7×7=49 点）' },
@@ -562,7 +597,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     ].join('\n')
   }
 
-  const satellite = schema('tuxun_satellite', '按经纬度截取一小块真实卫星/航空正射影像，保存成本地图片并返回绝对路径；随后必须用图像读取工具（read_image 等）查看该文件，不能只凭坐标猜图里有什么。自动通道：配置了 TomTom Key 时优先用 TomTom Orbis Satellite（主源，每次租 1 张 256px 瓦片；额度闸门未放行或请求失败会自动回退），否则/回退后使用 Esri World Imagery 免 Key 备选。内部按实际使用的通道自动登记 1 次配额（satellite_key 或 satellite），模型直接调用即可。spanM 是期望影像边长（米，默认 700，100–5000），size 是备选影像像素边长（默认 1024，256–2048）；TomTom 主源固定单瓦片 256px、按核心位置自动选 zoom。用于核对道路走向、建筑密度、水体、农田/植被纹理等，清晰度和拍摄时间随地区变化。', {
+  const satellite = schema('tuxun_satellite', '按经纬度截取一小块真实卫星/航空正射影像，保存成本地图片并返回绝对路径；随后必须用图像读取工具（read_image 等）查看该文件，不能只凭坐标猜图里有什么。用法：先 1000–2000 m 看城镇形态、主路/河道/海岸/山体格局，缩小候选后用 300–600 m 看路口、建筑与院落布局、屋顶颜色和排列、运动场/厂房、桥/堤、树带与田块边界，把截图中的稳定地物组合与卫星图逐项对应；只有“有路/都是土”不算证据，拍摄季节与年份不同可解释单栋屋顶变化。spanM 是期望影像边长（米，默认 700，100–5000），size 是备选影像像素边长（默认 1024，256–2048）。自动通道：配置了 TomTom Key 时优先用 TomTom Orbis Satellite（主源，每次租 1 张 256px 瓦片；额度闸门未放行或请求失败会自动回退），否则/回退后使用 Esri World Imagery 免 Key 备选。内部按实际使用的通道自动登记 1 次配额（satellite_key 或 satellite），模型直接调用即可。TomTom 主源固定单瓦片 256px、按核心位置自动选 zoom。清晰度和拍摄时间随地区变化。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     spanM: { type: 'number', description: '影像覆盖边长（米），100–5000，默认 700' },
     size: { type: 'number', description: '输出像素边长 256–2048，默认 1024' },
@@ -593,7 +628,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     })
   }
 
-  const streetview = schema('tuxun_streetview', '查询坐标附近的真实街景/全景照片并默认下载所选一张到本地，再用 read_image 等工具查看。自动通道：若填了百度全景 AK 且坐标在中国大陆范围，优先百度全景（中国区 Key 主源，单张静态图）；配置了 KartaView Token 时用 KartaView 账号认证（全球 Key 主源）；任一 Key 通道额度未放行或请求失败，会自动回退到 KartaView 免 Key 公开接口（全球，覆盖稀疏）。没填 Key 时直接使用免 Key 公开接口。内部按实际使用通道登记 1 次配额（streetview_key 或 streetview），模型直接调用即可。KartaView 参数：latitude/longitude；zoomLevel 默认 16；limit 最多列 1–8 张；download 默认 true；pick 可指定按距离排序下标（0 起）。百度通道使用经纬度固定取中心图（忽略 zoomLevel/limit/pick，download=false 时不下载）；无图/模糊/不在覆盖区须如实说明，不能把缺失当作没有街景。', {
+  const streetview = schema('tuxun_streetview', '查询坐标附近的真实街景/全景照片并默认下载所选一张到本地，再用 read_image 等工具查看。用法：只有路网/地形/卫星已把候选压到具体路口或街段后，才把街景作为最终核对；适合覆盖较好的城市与旅游区。KartaView 返回列表含每张距离、heading 朝向、拍摄日期和清晰状态；优先选 100 m 内、朝向与待验证立面一致且清晰的照片（默认 limit 5，可设 1–8；不想先下载图片时可设 download=false 只看列表），不宜一次下载多张，先看列表再挑。读图核对独特店招/门牌/路牌文字、连续店面顺序、建筑立面、斑马线/车道、路口相对位置、标志性杆件；找不到只能记录“无可用照片”，不能证明不在。自动通道：若填了百度全景 AK 且坐标在中国大陆范围，优先百度全景（中国区 Key 主源，单张静态图）；配置了 KartaView Token 时用 KartaView 账号认证（全球 Key 主源）；任一 Key 通道额度未放行或请求失败，会自动回退到 KartaView 免 Key 公开接口（全球，覆盖稀疏）。没填 Key 时直接使用免 Key 公开接口。内部按实际使用通道登记 1 次配额（streetview_key 或 streetview），模型直接调用即可。KartaView 参数：latitude/longitude；zoomLevel 默认 16；limit 默认 5、最多 1–8 张；download 默认 true；pick 可指定按距离排序下标（0 起）。百度通道使用经纬度固定取中心图（忽略 zoomLevel/limit/pick，download=false 时不下载）；无图/模糊/不在覆盖区须如实说明，不能把缺失当作没有街景。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     zoomLevel: { type: 'number', description: '搜索缩放级别 12–18，默认 16（越大范围越小）' },
     limit: { type: 'number', description: '最多列 1–8 张，默认 5' },
