@@ -9,6 +9,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { acquireQuota, formatAcquireResult, QuotaError } from './quota.js'
+import { getProviderKeys, KeyStoreError } from './provider-keys.js'
 
 export class GeoError extends Error {}
 
@@ -18,6 +19,8 @@ const NOMINATIM = 'https://geocoding-api.open-meteo.com/v1/search'
 const REVERSE_URL = 'https://api.bigdatacloud.net/data/reverse-geocode-client'
 const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation'
 const SATELLITE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export'
+const TOMTOM_SATELLITE_TILE = 'https://api.tomtom.com/maps/orbis/display/satellite/tile'
+const BAIDU_PANORAMA_URL = 'https://api.map.baidu.com/panorama/v2'
 const USER_AGENT = 'dsh-tuxun-plugin/0.6 (geolocation research; contact: local user)'
 const ATTR_SOURCE = '包含 © OpenStreetMap 贡献者，ODbL'
 let artifactSeq = 0
@@ -132,6 +135,61 @@ async function external({ service, purpose, decorate, acquire = acquireQuota, fe
   }
 }
 
+/**
+ * Key 主源 → 免 Key 备选。只有在配置了 Key 的通道时才会走到这里；
+ * 没填 Key 时 providers 只有免 Key 通道，仍由原来的 external 处理（保持结果格式）。
+ * 每个通道单独预占其服务的 1 次配额；Key 通道失败/额度未放行则不中断，继续回退。
+ */
+async function routedExternal({ service, keyService, purpose, decorate, acquire = acquireQuota, providers }) {
+  if (!providers.length) return decorate('无法执行：当前没有可用的外部数据通道（既未配置 Key，也没有免 Key 备选）。')
+  if (providers.every(provider => !provider.keyed)) {
+    return external({ service, purpose, decorate, acquire, fn: providers[0].run })
+  }
+  const failures = []
+  let keyBucketBlocked = false
+  for (const provider of providers) {
+    if (provider.keyed && keyBucketBlocked) continue
+    const bucket = provider.keyed ? keyService : service
+    let grant
+    try {
+      grant = await acquire({ service: bucket, units: 1, purpose: `${purpose} · ${provider.label}` })
+    } catch (err) {
+      if (err instanceof QuotaError) {
+        failures.push(`${provider.label}：${err.message}`)
+        if (provider.keyed) keyBucketBlocked = true
+        continue
+      }
+      throw err
+    }
+    if (!grant.allowed) {
+      failures.push(`${provider.label} 配额闸门未放行`)
+      if (provider.keyed) keyBucketBlocked = true
+      continue
+    }
+    try {
+      const text = await provider.run()
+      const note = failures.length
+        ? `\n通道回退说明：${failures.join('；')}。已自动改用当前成功通道；前面未成功的 Key 主源若已发请求，其配额按策略不退。`
+        : ''
+      return decorate(text + note)
+    } catch (err) {
+      if (err instanceof QuotaError) { failures.push(`${provider.label}：${err.message}`); continue }
+      if (err instanceof GeoError) { failures.push(`${provider.label} 失败：${err.message}`); continue }
+      throw err
+    }
+  }
+  return decorate(`无法执行：所有外部数据通道均未成功；若已发出请求，对应配额按策略不退，不要立即原样重试。\n原因：${failures.join('；')}`)
+}
+
+/** 判断坐标是否在中国大陆及近海范围（只用于优先选百度全景，不用来判定定位结果）。 */
+function inChinaMainland(latitude, longitude) {
+  return latitude >= 3.8 && latitude <= 53.6 && longitude >= 73.6 && longitude <= 135.2
+}
+
+function headerContentType(response, fallback = '') {
+  return String(response?.headers?.get?.('content-type') ?? fallback)
+}
+
 function schema(name, description, properties, required = []) {
   return {
     name,
@@ -145,7 +203,7 @@ function schema(name, description, properties, required = []) {
  * 创建五个地理查询工具。fetchImpl / acquire / decorate / artifactDir 可注入，
  * 便于离线自检；正常运行使用 global fetch 与真实配额状态。
  */
-export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...args), acquire = acquireQuota, decorate = async text => text, artifactDir = null } = {}) {
+export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...args), acquire = acquireQuota, decorate = async text => text, artifactDir = null, readKeys = getProviderKeys } = {}) {
   if (artifactDir) process.env.DSH_TUXUN_ARTIFACT_DIR = artifactDir
 
   const geocode = schema('tuxun_geocode', '把候选地名转为经纬度，或把经纬度反查为行政区。内部自动登记 1 次 geocode 配额，直接调用即可，不要再手动 tuxun_quota acquire。action="search" 用 query 查地名（如 “Interlaken”“巴西 圣保罗”）；action="reverse" 用 latitude/longitude 查国家、一级行政区、城市、邮编。结果只是地理字典，地名同名很常见，需结合图片证据；不返回道路级导航。', {
@@ -354,7 +412,68 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     })
   }
 
-  const satellite = schema('tuxun_satellite', '按经纬度截取一小块真实卫星/航空正射影像，保存成本地图片并返回绝对路径；随后必须用图像读取工具（read_image 等）查看该文件，不能只凭坐标猜图里有什么。内部自动登记 1 次 satellite 配额，直接调用即可。spanM 是影像边长（米，默认 700，100–5000），size 是像素边长（默认 1024，256–2048）。用于核对道路走向、建筑密度、水体、农田/植被纹理等；来源 Esri World Imagery，清晰度和拍摄时间随地区变化。', {
+  async function esriSatellite(p) {
+    const halfLat = (p.spanM / 2) / 111320
+    const halfLon = (p.spanM / 2) / (111320 * Math.max(0.01, Math.cos(p.latitude * Math.PI / 180)))
+    const west = p.longitude - halfLon
+    const south = Math.max(-85, p.latitude - halfLat)
+    const east = p.longitude + halfLon
+    const north = Math.min(85, p.latitude + halfLat)
+    const url = new URL(SATELLITE_URL)
+    url.searchParams.set('bbox', `${west.toFixed(6)},${south.toFixed(6)},${east.toFixed(6)},${north.toFixed(6)}`)
+    url.searchParams.set('bboxSR', '4326')
+    url.searchParams.set('imageSR', '4326')
+    url.searchParams.set('size', `${p.size},${p.size}`)
+    url.searchParams.set('format', 'png')
+    url.searchParams.set('f', 'image')
+    const response = await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'image/png' } }, fetchImpl, 30000)
+    const contentType = headerContentType(response)
+    const buf = Buffer.from(await response.arrayBuffer())
+    if (!response.ok || !/^image\//i.test(contentType) || !buf.length) {
+      const short = buf.toString('utf8').replace(/\s+/g, ' ').slice(0, 160)
+      throw new GeoError(`Esri 卫星影像接口 HTTP ${response.status}（${contentType || '无内容类型'}）${short ? `：${short}` : ''}`)
+    }
+    const file = await saveImage('satellite', buf, contentType)
+    return [
+      `卫星影像已保存：${file}`,
+      `中心：${round(p.latitude, 6)}, ${round(p.longitude, 6)}；覆盖约 ${p.spanM} m × ${p.spanM} m；像素 ${p.size}×${p.size}；${Math.round(buf.length / 1024)} KB。`,
+      '通道：Esri World Imagery（免 Key 备选）。',
+      '下一步：立刻调用可用的 read_image（或 read）工具读取这个绝对路径，看完再记证据；不要仅凭坐标或想象图内内容下结论。',
+      '来源：Esri World Imagery（Esri、Maxar、Earthstar Geographics 等）；真彩色影像随地区清晰度和拍摄日期不同。此图仅用于定位核对，是否可再分发请自行核对 Esri 署名与使用条款。',
+    ].join('\n')
+  }
+
+  /** TomTom Orbis Satellite v2：按中心取一张 256px 瓦片；Key 只放请求头，绝不写进结果。 */
+  async function tomtomSatellite(p, key) {
+    const latRad = p.latitude * Math.PI / 180
+    const cosLat = Math.max(1e-6, Math.cos(latRad))
+    const idealZoom = Math.log2(156543.03392 * cosLat * 256 / p.spanM)
+    const z = Math.max(0, Math.min(19, Math.round(idealZoom)))
+    const n = 2 ** z
+    const x = Math.max(0, Math.min(n - 1, Math.floor((p.longitude + 180) / 360 * n)))
+    const y = Math.max(0, Math.min(n - 1, Math.floor((1 - Math.asinh(Math.tan(latRad)) / Math.PI) / 2 * n)))
+    const url = new URL(`${TOMTOM_SATELLITE_TILE}/${z}/${x}/${y}`)
+    url.searchParams.set('apiVersion', '2')
+    const response = await request(url, { headers: { 'User-Agent': USER_AGENT, 'TomTom-Api-Key': key, Accept: 'image/jpeg,image/png,image/*' } }, fetchImpl, 30000)
+    const contentType = headerContentType(response)
+    const buf = Buffer.from(await response.arrayBuffer())
+    if (!response.ok || !/^image\//i.test(contentType) || !buf.length) {
+      const short = buf.toString('utf8').replace(/\s+/g, ' ').slice(0, 120)
+      const hint = response.status === 403 ? '（Key 无效或无权限）' : response.status === 429 ? '（Key 额度/频率已用尽）' : ''
+      throw new GeoError(`TomTom Satellite HTTP ${response.status}${hint}${short ? `：${short}` : ''}`)
+    }
+    const file = await saveImage('tomtom-sat', buf, contentType)
+    const tileSpanM = 156543.03392 * cosLat * 256 / n
+    return [
+      `卫星影像已保存：${file}`,
+      `中心：${round(p.latitude, 6)}, ${round(p.longitude, 6)}；主源瓦片 ${z}/${x}/${y} 为 256×256 px，瓦片中心对应覆盖约 ${Math.round(tileSpanM)} m × ${Math.round(tileSpanM / cosLat)} m；图像含中心点附近区域。请求的 spanM=${p.spanM}、size=${p.size} 仅用于估算主源缩放（瓦片为 256px，不能任意裁切放大）。`,
+      '通道：TomTom Orbis Satellite（Key 主源，Key 仅在服务器请求头中）。',
+      '下一步：立刻调用可用的 read_image（或 read）工具读取这个绝对路径；不要仅凭坐标猜测图内内容。',
+      'TomTom 影像版权/使用范围以你的 TomTom 账号条款为准；此图仅用于本次定位核对，不要再分发。',
+    ].join('\n')
+  }
+
+  const satellite = schema('tuxun_satellite', '按经纬度截取一小块真实卫星/航空正射影像，保存成本地图片并返回绝对路径；随后必须用图像读取工具（read_image 等）查看该文件，不能只凭坐标猜图里有什么。自动通道：配置了 TomTom Key 时优先用 TomTom Orbis Satellite（主源，每次租 1 张 256px 瓦片；额度闸门未放行或请求失败会自动回退），否则/回退后使用 Esri World Imagery 免 Key 备选。内部按实际使用的通道自动登记 1 次配额（satellite_key 或 satellite），模型直接调用即可。spanM 是期望影像边长（米，默认 700，100–5000），size 是备选影像像素边长（默认 1024，256–2048）；TomTom 主源固定单瓦片 256px、按核心位置自动选 zoom。用于核对道路走向、建筑密度、水体、农田/植被纹理等，清晰度和拍摄时间随地区变化。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     spanM: { type: 'number', description: '影像覆盖边长（米），100–5000，默认 700' },
     size: { type: 'number', description: '输出像素边长 256–2048，默认 1024' },
@@ -371,41 +490,21 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
       if (err instanceof GeoError) return decorate(`无法执行：${err.message}`)
       throw err
     }
-    return external({
-      service: 'satellite', purpose: `卫星影像裁片 ${round(p.latitude, 4)},${round(p.longitude, 4)} ±${Math.round(p.spanM / 2)}m`, decorate, acquire, fetchImpl,
-      fn: async () => {
-        const halfLat = (p.spanM / 2) / 111320
-        const halfLon = (p.spanM / 2) / (111320 * Math.max(0.01, Math.cos(p.latitude * Math.PI / 180)))
-        const west = p.longitude - halfLon
-        const south = Math.max(-85, p.latitude - halfLat)
-        const east = p.longitude + halfLon
-        const north = Math.min(85, p.latitude + halfLat)
-        const url = new URL(SATELLITE_URL)
-        url.searchParams.set('bbox', `${west.toFixed(6)},${south.toFixed(6)},${east.toFixed(6)},${north.toFixed(6)}`)
-        url.searchParams.set('bboxSR', '4326')
-        url.searchParams.set('imageSR', '4326')
-        url.searchParams.set('size', `${p.size},${p.size}`)
-        url.searchParams.set('format', 'png')
-        url.searchParams.set('f', 'image')
-        const response = await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'image/png' } }, fetchImpl, 30000)
-        const contentType = String(response.headers?.get?.('content-type') ?? '')
-        const buf = Buffer.from(await response.arrayBuffer())
-        if (!response.ok || !/^image\//i.test(contentType) || !buf.length) {
-          const short = buf.toString('utf8').replace(/\s+/g, ' ').slice(0, 160)
-          throw new GeoError(`卫星影像接口 HTTP ${response.status}（${contentType || '无内容类型'}）${short ? `：${short}` : ''}`)
-        }
-        const file = await saveImage('satellite', buf, contentType)
-        return [
-          `卫星影像已保存：${file}`,
-          `中心：${round(p.latitude, 6)}, ${round(p.longitude, 6)}；覆盖约 ${p.spanM} m × ${p.spanM} m；像素 ${p.size}×${p.size}；${Math.round(buf.length / 1024)} KB。`,
-          '下一步：立刻调用可用的 read_image（或 read）工具读取这个绝对路径，看完再记证据；不要仅凭坐标或想象图内内容下结论。',
-          '来源：Esri World Imagery（Esri、Maxar、Earthstar Geographics 等）；真彩色影像随地区清晰度和拍摄日期不同。此图仅用于定位核对，是否可再分发请自行核对 Esri 署名与使用条款。',
-        ].join('\n')
-      },
+    let keys
+    try { keys = await readKeys() } catch (err) { return decorate(`无法执行：${err?.message ?? err}`) }
+    const providers = []
+    if (keys?.tomtomKey) {
+      providers.push({ keyed: true, label: 'TomTom Orbis Satellite（Key 主源）', run: () => tomtomSatellite(p, keys.tomtomKey) })
+    }
+    providers.push({ keyed: false, label: 'Esri World Imagery（免 Key 备选）', run: () => esriSatellite(p) })
+    return routedExternal({
+      service: 'satellite', keyService: 'satellite_key',
+      purpose: `卫星影像裁片 ${round(p.latitude, 4)},${round(p.longitude, 4)} ±${Math.round(p.spanM / 2)}m`,
+      decorate, acquire, providers,
     })
   }
 
-  const streetview = schema('tuxun_streetview', '查询坐标附近的 KartaView 众包街景照片（免 Key，覆盖全球但不均匀），返回照片列表，并默认把选中的一张下载到本地，再用 read_image 等工具查看。内部自动登记 1 次 streetview 配额，直接调用即可。参数 latitude/longitude；zoomLevel 默认 16（数字大些更靠近）；limit 最多列 1–8 张；download 默认 true；pick 可指定按距离排序的第几张（0 起，默认选第一张非模糊的）。若没有照片或照片被标 BLURRED，要如实说明；不是 Google 街景，也不保证有连续可移动的全景。', {
+  const streetview = schema('tuxun_streetview', '查询坐标附近的真实街景/全景照片并默认下载所选一张到本地，再用 read_image 等工具查看。自动通道：若填了百度全景 AK 且坐标在中国大陆范围，优先百度全景（中国区 Key 主源，单张静态图）；配置了 KartaView Token 时用 KartaView 账号认证（全球 Key 主源）；任一 Key 通道额度未放行或请求失败，会自动回退到 KartaView 免 Key 公开接口（全球，覆盖稀疏）。没填 Key 时直接使用免 Key 公开接口。内部按实际使用通道登记 1 次配额（streetview_key 或 streetview），模型直接调用即可。KartaView 参数：latitude/longitude；zoomLevel 默认 16；limit 最多列 1–8 张；download 默认 true；pick 可指定按距离排序下标（0 起）。百度通道使用经纬度固定取中心图（忽略 zoomLevel/limit/pick，download=false 时不下载）；无图/模糊/不在覆盖区须如实说明，不能把缺失当作没有街景。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     zoomLevel: { type: 'number', description: '搜索缩放级别 12–18，默认 16（越大范围越小）' },
     limit: { type: 'number', description: '最多列 1–8 张，默认 5' },
@@ -426,9 +525,11 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
       if (err instanceof GeoError) return decorate(`无法执行：${err.message}`)
       throw err
     }
-    return external({
-      service: 'streetview', purpose: `KartaView 街景 ${round(p.latitude, 4)},${round(p.longitude, 4)} z${p.zoomLevel}`, decorate, acquire, fetchImpl,
-      fn: async () => {
+    let keys
+    try { keys = await readKeys() } catch (err) { return decorate(`无法执行：${err?.message ?? err}`) }
+
+    /** KartaView：空 token = 免 Key 公开接口；有 token = 账号认证（放请求头，不输出）。 */
+    const runKarta = async (token = '') => {
         const url = new URL(KARTAVIEW_URL)
         url.searchParams.set('lat', String(p.latitude))
         url.searchParams.set('lng', String(p.longitude))
@@ -436,10 +537,12 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
         url.searchParams.set('join', 'sequence')
         url.searchParams.set('orderBy', 'id')
         url.searchParams.set('orderDirection', 'desc')
-        const data = await jsonFrom(await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }, fetchImpl, 20000))
+        const headers = { 'User-Agent': USER_AGENT, Accept: 'application/json', ...(token ? { 'Access-Token': token } : {}) }
+        const data = await jsonFrom(await request(url, { headers }, fetchImpl, 20000))
         const all = (Array.isArray(data?.result?.data) ? data.result.data : []).map(x => ({ ...x, _dist: Number(x.distance) }))
         all.sort((a, b) => (Number.isFinite(a._dist) ? a._dist : 1e12) - (Number.isFinite(b._dist) ? b._dist : 1e12))
-        if (!all.length) return `街景查询：${round(p.latitude, 6)}, ${round(p.longitude, 6)} 附近 KartaView 没有返回照片。可能该地无众包覆盖，或 zoomLevel 太近；可试 z14/z12 或换线索。不要推断该地无街景（Google 等另有覆盖）。`
+        const channelLine = token ? '通道：KartaView 账号认证（Key 主源）。' : '通道：KartaView 公开接口（免 Key 备选）。'
+        if (!all.length) return `街景查询：${round(p.latitude, 6)}, ${round(p.longitude, 6)} 附近 KartaView 没有返回照片。可能该地无众包覆盖，或 zoomLevel 太近；可试 z14/z12 或换线索。不要推断该地无街景（Google 等另有覆盖）。\n${channelLine}`
         const rows = all.slice(0, p.limit)
         const lines = [`KartaView 街景查询：${round(p.latitude, 6)}, ${round(p.longitude, 6)}，zoomLevel ${p.zoomLevel}，返回 ${all.length} 张，按距离列前 ${rows.length} 张：`]
         rows.forEach((x, i) => {
@@ -492,8 +595,61 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
           }
         }
         lines.push('来源：KartaView（众包街景，多为 CC BY-SA，请保留照片 id/sequence 线索）；不是 Google 街景，覆盖稀疏且可能较旧。')
+        lines.push(channelLine)
         return lines.join('\n')
-      },
+    }
+
+    /** 百度全景静态图：仅中国区；Key 放查询参数（百度接口要求），结果和错误均不回显 Key。 */
+    const runBaidu = async (ak) => {
+      const url = new URL(BAIDU_PANORAMA_URL)
+      url.searchParams.set('ak', ak)
+      url.searchParams.set('width', '1024')
+      url.searchParams.set('height', '640')
+      url.searchParams.set('location', `${p.longitude},${p.latitude}`)
+      url.searchParams.set('coordtype', 'wgs84ll')
+      url.searchParams.set('fov', '110')
+      url.searchParams.set('heading', '0')
+      url.searchParams.set('pitch', '0')
+      const response = await request(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'image/jpeg,image/png,image/*' } }, fetchImpl, 30000)
+      const ct = headerContentType(response)
+      if (/json|text/i.test(ct)) {
+        const raw = await response.text()
+        let msg = raw.replace(/\s+/g, ' ').slice(0, 150)
+        try {
+          const data = JSON.parse(raw)
+          msg = data.message || data.msg || data.status || msg
+        } catch {}
+        throw new GeoError(`百度全景返回错误（HTTP ${response.status}）：${msg}`)
+      }
+      const buf = response.ok ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0)
+      if (!response.ok || !/^image\//i.test(ct) || !buf.length) {
+        throw new GeoError(`百度全景接口 HTTP ${response.status}（${ct || '无内容类型'}），可能 AK 无效、无额度或该坐标无全景`)
+      }
+      const lines = [`街景查询（百度全景）：${round(p.latitude, 6)}, ${round(p.longitude, 6)}（WGS84；中国区 Key 主源）`]
+      if (!p.download) {
+        lines.push('download=false：服务可达且返回了全景图片，但本次未保存/未交付图像；需要看图请 download=true 重试。')
+      } else {
+        const file = await saveImage('baidu-panorama', buf, ct)
+        lines.push(`图片已保存：${file}（${Math.round(buf.length / 1024)} KB，1024×640，heading 0°、fov 110°；仅中心视角，没有选片/旋转参数）`)
+        lines.push('下一步：立刻用可用的 read_image（或 read）工具读取这个绝对路径查看；注意百度的街景车、文字水印及覆盖边界。')
+      }
+      lines.push('来源：百度全景静态图 API；仅覆盖中国区，非全球。Key 只在服务器请求中使用；额度以百度控制台为准。')
+      return lines.join('\n')
+    }
+
+    const providers = []
+    const insideChina = inChinaMainland(p.latitude, p.longitude)
+    if (keys?.baiduAk && insideChina) {
+      providers.push({ keyed: true, label: '百度全景（中国区 Key 主源）', run: () => runBaidu(keys.baiduAk) })
+    }
+    if (keys?.kartaviewToken) {
+      providers.push({ keyed: true, label: 'KartaView 账号认证（Key 主源）', run: () => runKarta(keys.kartaviewToken) })
+    }
+    providers.push({ keyed: false, label: 'KartaView 公开接口（免 Key 备选）', run: () => runKarta('') })
+    return routedExternal({
+      service: 'streetview', keyService: 'streetview_key',
+      purpose: `街景取图 ${round(p.latitude, 4)},${round(p.longitude, 4)}`,
+      decorate, acquire, providers,
     })
   }
 

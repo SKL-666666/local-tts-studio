@@ -1,12 +1,13 @@
 /**
  * 图寻参数面板的 Host 接口（只注册到本机 Web GUI 的带鉴权路由）。
  *
- * GET  /plugins/dsh-tuxun-knowledge/config  → 策略原文 + 今日配额状态
- * POST /plugins/dsh-tuxun-knowledge/config  → 校验并原子保存策略，立即生效
+ * GET  /plugins/dsh-tuxun-knowledge/config  → 策略原文 + 今日配额状态 + Key 是否已配置（不回传明文）
+ * POST /plugins/dsh-tuxun-knowledge/config  → 校验策略；可同时保存/清除服务 Key，立即生效
  *
  * 路由留给 DSH WebServer 的默认鉴权（auth required），不接受跨站匿名写入。
  */
-import { getQuotaStatus, readPolicyDocument, savePolicyDocument } from './quota.js'
+import { getQuotaStatus, readPolicyDocument, savePolicyDocument, validatePolicyDocument } from './quota.js'
+import { getKeyStatus, saveProviderKeys } from './provider-keys.js'
 
 export const CONFIG_PATH = '/plugins/dsh-tuxun-knowledge/config'
 const MAX_BODY_BYTES = 64 * 1024
@@ -43,7 +44,8 @@ async function handleConfigRequest(req, res) {
     try {
       const policy = await readPolicyDocument()
       const status = await getQuotaStatus()
-      sendJson(res, 200, { ok: true, policy, status })
+      const keys = await getKeyStatus()
+      sendJson(res, 200, { ok: true, policy, status, keys })
     } catch (err) {
       sendJson(res, 500, { ok: false, error: err?.message ?? String(err) })
     }
@@ -52,9 +54,13 @@ async function handleConfigRequest(req, res) {
   if (req.method === 'POST') {
     try {
       const body = await readJsonBody(req)
-      const policy = await savePolicyDocument(body)
+      const { keys, ...policyBody } = body
+      validatePolicyDocument(policyBody)
+      if (keys !== undefined) await saveProviderKeys(keys)
+      const policy = await savePolicyDocument(policyBody)
       const status = await getQuotaStatus()
-      sendJson(res, 200, { ok: true, policy, status })
+      const keyStatus = await getKeyStatus()
+      sendJson(res, 200, { ok: true, policy, status, keys: keyStatus })
     } catch (err) {
       sendJson(res, 400, { ok: false, error: err?.message ?? String(err) })
     }

@@ -1,3 +1,6 @@
 # 同步缓存与临时工作文件
 .work/
 node_modules/
+# 本机服务 Key（只留主机，不进 Git）与原子写临时文件
+data/provider-keys.json
+data/provider-keys.json.*.tmp

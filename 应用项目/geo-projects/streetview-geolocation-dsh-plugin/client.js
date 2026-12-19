@@ -17,6 +17,20 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'dsh-tuxun-knowledge'
     const ENDPOINT = '/plugins/dsh-tuxun-knowledge/config'
     const inject = ['slots']
+    const KEY_FIELDS = [
+      {
+        name: 'baiduAk', label: '百度全景 AK（中国区街景主源）',
+        hint: '须为浏览器/移动端类型 AK；坐标在中国大陆范围时优先用百度全景，失败或额度未放行自动回退 KartaView 免 Key。',
+      },
+      {
+        name: 'kartaviewToken', label: 'KartaView Access Token（全球街景主源）',
+        hint: '免费账号的认证 Token；填了以后 KartaView 请求优先带认证头，失败/额度未放行自动回退公开接口。',
+      },
+      {
+        name: 'tomtomKey', label: 'TomTom API Key（卫星主源）',
+        hint: '填了以后卫星图优先用 TomTom Orbis Satellite（单张 256px 瓦片），失败/额度未放行自动回退 Esri 免 Key。',
+      },
+    ]
 
     function requestUrl(path) {
       const base = globalThis.document?.baseURI
@@ -247,6 +261,8 @@ window.__ModuleLoader__.load({
       const [policy, setPolicy] = useState(null)
       const [status, setStatus] = useState(null)
       const [draft, setDraft] = useState(null)
+      const [keyStatus, setKeyStatus] = useState(null)
+      const [keyDraft, setKeyDraft] = useState({})
       const [loading, setLoading] = useState(true)
       const [saving, setSaving] = useState(false)
       const [error, setError] = useState('')
@@ -256,6 +272,8 @@ window.__ModuleLoader__.load({
         setPolicy(json.policy)
         setStatus(json.status)
         setDraft(makeDraft(json.policy))
+        setKeyStatus(json.keys ?? null)
+        setKeyDraft({})
       }, [])
 
       const refresh = useCallback(() => {
@@ -276,14 +294,20 @@ window.__ModuleLoader__.load({
         setError('')
         setNotice('')
         const payload = buildPolicy(policy, draft)
+        const keyChanges = {}
+        for (const field of KEY_FIELDS) {
+          const value = String(keyDraft[field.name] ?? '').trim()
+          if (value) keyChanges[field.name] = value
+        }
+        if (Object.keys(keyChanges).length) payload.keys = keyChanges
         requestJson('POST', payload)
           .then((json) => {
             applyResponse(json)
-            setNotice('已保存。新的配额参数从下一次工具调用开始生效。')
+            setNotice('已保存。新的配额参数和 Key 通道从下一次工具调用开始生效。')
           })
           .catch((err) => setError(String(err?.message ?? err)))
           .finally(() => setSaving(false))
-      }, [policy, draft, saving, applyResponse])
+      }, [policy, draft, keyDraft, saving, applyResponse])
 
       const reset = useCallback(() => {
         if (policy) {
@@ -317,7 +341,7 @@ window.__ModuleLoader__.load({
               'div',
               null,
               h('h1', { className: 'txp-title' }, '图寻参数'),
-              h('p', { className: 'txp-sub' }, '调整每日图片任务、单图/每日时间预算、到点闸门、各服务开关与额度；保存后立即写入 quota-policy.json，下一次工具调用生效。'),
+              h('p', { className: 'txp-sub' }, '调整每日图片任务、时间预算、闸门、各服务额度与可选的服务 Key；保存后立即写入本机配置，下一次工具调用生效。'),
             ),
             h(
               'div',
@@ -397,6 +421,42 @@ window.__ModuleLoader__.load({
                       h('textarea', { className: 'txp-input', rows: 2, value: draft.note, onChange: (e) => setField('note')(e.target.value), placeholder: '例如：周末放宽、某服务临时降额……' }),
                     ),
                   ),
+                ),
+                h(
+                  'div',
+                  { className: 'txp-card' },
+                  h('div', { className: 'txp-card-head' },
+                    h('h2', { className: 'txp-card-title' }, '服务 Key（可选）'),
+                    h('span', { className: 'txp-muted' }, '未填时自动使用免 Key 通道'),
+                  ),
+                  h('p', { className: 'txp-note', style: { marginBottom: '10px' } },
+                    '填了 Key，工具会直接优先调用对应的 Key 通道；Key 额度闸门未放行或请求失败时，自动回退到免 Key 备选。Key 只保存在本机 data/provider-keys.json（不回传明文，不进入 Git），也可用环境变量提供。当前只显示是否已配置和掩码尾号。',
+                  ),
+                  keyStatus
+                    ? h('div', { className: 'txp-grid' },
+                        ...KEY_FIELDS.map((field) => {
+                          const st = keyStatus[field.name]
+                          const stateLabel = st?.configured
+                            ? '已配置（' + (st.source === 'env' ? '环境变量 ' + st.env : st.hint) + '）'
+                            : '未配置 · 自动用免 Key'
+                          return h(
+                            'label',
+                            { className: 'txp-field txp-full', key: field.name },
+                            h('span', null, field.label + ' · ' + stateLabel),
+                            h('input', {
+                              className: 'txp-input', type: 'password', autoComplete: 'off', spellCheck: false,
+                              value: keyDraft[field.name] ?? '',
+                              placeholder: st?.configured ? '已保存 · 留空保持当前 Key，输入新值可覆盖' : '粘贴 Key；留空不设置',
+                              onChange: (event) => {
+                                const value = event.target.value
+                                setKeyDraft((prev) => ({ ...prev, [field.name]: value }))
+                              },
+                            }),
+                            h('span', { className: 'txp-muted' }, field.hint),
+                          )
+                        }),
+                      )
+                    : h('div', { className: 'txp-muted' }, loading ? '正在读取 Key 状态…' : '暂无 Key 状态'),
                 ),
                 h(
                   'div',
