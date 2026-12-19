@@ -26,6 +26,15 @@ const AVAILABILITY_FALLBACK = {
   unknown: '当前不可读',
 }
 
+export const SEARCH_MODES = ['smart', 'all', 'phrase', 'regex', 'title']
+export const SEARCH_MODE_LABELS = {
+  smart: '智能加权（默认）',
+  all: '全部词命中',
+  phrase: '整句精确',
+  regex: '正则表达式',
+  title: '标题/目录',
+}
+
 let cached
 
 export function normalizeText(value) {
@@ -155,6 +164,27 @@ function activeAliases(text, aliasGroups) {
   return (aliasGroups ?? []).filter(g => (g.triggers ?? []).some(trigger => includesTrigger(text, trigger)))
 }
 
+/** all 模式的要求：每个原始词块都必须在文档某处命中；模糊线索可用同组扩展词的任意一个满足。 */
+function extractRequirements(query, aliasGroups) {
+  const text = normalizeText(query)
+  const requirements = []
+  const re = /[a-z0-9][a-z0-9._-]*|[\u3400-\u9fff]+/g
+  let match
+  while ((match = re.exec(text)) !== null) {
+    const token = match[0]
+    if (STOP_BIGRAMS.has(token) || [...token].length < 2) continue
+    const alternatives = new Set([token])
+    for (const group of activeAliases(token, aliasGroups)) {
+      for (const term of group.expand ?? []) {
+        const normalized = normalizeText(term)
+        if (normalized) alternatives.add(normalized)
+      }
+    }
+    requirements.push([...alternatives])
+  }
+  return requirements
+}
+
 /**
  * 从自然语言查询里提检索词：
  * - 英文/数字词整体匹配；
@@ -213,17 +243,25 @@ function cleanSnippet(text) {
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => (alt ? `[图:${alt}]` : '[图]'))
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]+>/g, ' ')
+    // 摘录从图片/链接 Markdown 中间截断时，清掉残留的裸 URL 或域名路径。
+    .replace(/(?:https?:)?\/\/[^\s<>()]+/gi, ' ')
+    .replace(/\b(?:[a-z0-9-]+\.)+(?:com|cn|net|org|io|me|tv|info|top|xyz)\/[^\s)）]+/gi, ' ')
+    // 截断窗口可能从域名中段（如 `.com/yuque/...`）开始，上面的域名正则会漏掉它。
+    .replace(/\.(?:com|cn|net|org|io|me|tv|info|top|xyz)\/[^\s)）]+/gi, ' ')
     .replace(/[ \t]+/g, ' ')
     .replace(/\s*\n\s*/g, ' ')
     .trim()
 }
 
 function makeSnippet(doc, terms) {
-  const content = doc.content
+  // 先在整篇清理后的正文里定位再截窗：避免窗口切在 Markdown/HTML 标签中间，
+  // 留下半截域名、样式属性或未闭合的标签。
+  const content = cleanSnippet(doc.content)
   if (!content.trim()) return ''
+  const lower = content.toLowerCase()
   let chosen = null
   for (const item of terms) {
-    const at = doc.contentLower.indexOf(item.term)
+    const at = lower.indexOf(item.term)
     if (at !== -1 && (!chosen || item.weight > chosen.weight)) chosen = { term: item.term, at, weight: item.weight }
   }
   if (!chosen) return cleanSnippet(content.slice(0, 320)) + (content.length > 320 ? ' …' : '')
@@ -232,44 +270,78 @@ function makeSnippet(doc, terms) {
   return (start > 0 ? '…' : '') + cleanSnippet(content.slice(start, end)) + (end < content.length ? ' …' : '')
 }
 
-export async function searchKnowledge(query, { limit = 5 } = {}) {
-  const q = String(query ?? '').trim()
-  if (!q) return { query: q, total: 0, hits: [], expanded: [], readableDocs: 0 }
-  const { docs, aliases } = await openKnowledge()
-  const terms = extractTerms(q, aliases)
-  const expanded = activeAliases(normalizeText(q), aliases).map(group => ({ name: group.name, terms: group.expand ?? [] }))
-  if (!terms.length) return { query: q, total: 0, hits: [], expanded, readableDocs: docs.filter(d => d.available).length }
-  const scored = []
-  for (const doc of docs) {
-    if (!doc.available) continue
-    let score = 0
-    let titleHits = 0
-    let contentHits = 0
-    for (const { term, weight } of terms) {
-      const tc = countOccurrences(doc.titleLower, term, 4)
-      if (tc) {
-        titleHits += tc
-        score += weight * (9 + Math.min(tc - 1, 2) * 2)
-      }
-      const pc = countOccurrences(doc.pathLower, term, 2)
-      if (pc) score += weight * pc * 2.2
-      const bc = countOccurrences(doc.contentLower, term, 40)
-      if (bc) {
-        contentHits += bc
-        score += weight * Math.min(bc, 12) * 0.62
-      }
-    }
-    if (score <= 0) continue
-    scored.push({ doc, score, titleHits, contentHits })
+function sliceSnippet(text, index) {
+  const content = String(text ?? '')
+  if (!content.trim()) return ''
+  const start = Math.max(0, index - 110)
+  const end = Math.min(content.length, index + 290)
+  return (start > 0 ? '…' : '') + cleanSnippet(content.slice(start, end)) + (end < content.length ? ' …' : '')
+}
+
+function judgeQuality(top, mode, error) {
+  if (error) return { level: 'error', label: '检索出错', reason: error }
+  if (!top) return { level: 'none', label: '无命中', reason: '知识库没有可读文档匹配这个查询。' }
+  const titleHits = top.titleHits ?? 0
+  const contentHits = top.contentHits ?? 0
+  const score = top.score ?? 0
+  const coreTitleHits = top.coreTitleHits ?? 0
+  const maxTermWeight = top.maxTermWeight ?? 0
+  const coreTermsMatched = top.coreTermsMatched ?? 0
+  if (mode === 'title') {
+    if (maxTermWeight < 1) return { level: 'weak', label: '弱', reason: '只有低权重的字词碎片命中标题/目录，不能确认主题。' }
+    return titleHits > 0
+      ? { level: 'strong', label: '强', reason: '标题或目录直接命中。' }
+      : { level: 'weak', label: '弱', reason: '标题/目录没有明确命中。' }
   }
+  if (mode === 'phrase') {
+    if (titleHits > 0) return { level: 'strong', label: '强', reason: '精确整句出现在标题中。' }
+    if (contentHits >= 2) return { level: 'medium', label: '中', reason: '精确整句在正文中多次出现。' }
+    return { level: 'weak', label: '弱', reason: '整句只在正文命中一次。' }
+  }
+  if (mode === 'regex') {
+    if (titleHits > 0) return { level: 'strong', label: '强', reason: '正则直接命中标题。' }
+    if (contentHits >= 2) return { level: 'medium', label: '中', reason: '正则在正文中多次命中。' }
+    return { level: 'weak', label: '弱', reason: '正则只在正文命中一次。' }
+  }
+  // smart / all：只有二元组等低权重碎片命中时，再高的重复次数也最多算弱线索。
+  if (maxTermWeight < 1) {
+    return { level: 'weak', label: '弱', reason: '只有低权重的字词碎片命中，缺少完整关键词；很可能是泛泛相关。' }
+  }
+  if ((coreTitleHits > 0 && score >= 8) || (coreTermsMatched >= 2 && score >= 14)) {
+    return { level: 'strong', label: '强', reason: '核心关键词命中标题，或多个核心词共同命中，加权相关度较高。' }
+  }
+  if (score >= 4 || (coreTitleHits > 0 && score >= 4)) {
+    return { level: 'medium', label: '中', reason: '有若干相关命中，但标题/词项覆盖不算充分。' }
+  }
+  return { level: 'weak', label: '弱', reason: '只有低权重或零散的词项命中。' }
+}
+
+function makeFallback(query, quality) {
+  const clean = String(query ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
+  const siteQuery = `site:yuque.com/chaofun/tuxun ${clean}`.trim()
+  return {
+    recommended: quality.level === 'weak' || quality.level === 'none' || quality.level === 'error',
+    query: clean,
+    siteQuery,
+    bingUrl: `https://www.bing.com/search?q=${encodeURIComponent(siteQuery)}`,
+    baiduUrl: `https://www.baidu.com/s?wd=${encodeURIComponent(siteQuery)}`,
+  }
+}
+
+function finalizeSearch({ q, mode, docs, scored, limit, expanded = [], terms = null, error = null }) {
   scored.sort((a, b) => b.score - a.score || b.titleHits - a.titleHits || a.doc.title.localeCompare(b.doc.title))
   const max = Math.max(1, Math.min(10, Math.trunc(Number(limit)) || 5))
-  return {
+  const top = scored[0]
+  const quality = judgeQuality(top, mode, error)
+  const result = {
     query: q,
+    mode,
     total: scored.length,
     readableDocs: docs.filter(d => d.available).length,
     expanded,
-    hits: scored.slice(0, max).map(({ doc, score, titleHits, contentHits }) => ({
+    quality,
+    fallback: makeFallback(q, quality),
+    hits: scored.slice(0, max).map(({ doc, score, titleHits, contentHits, snippet }) => ({
       slug: doc.slug,
       title: doc.title,
       url: doc.url,
@@ -277,9 +349,147 @@ export async function searchKnowledge(query, { limit = 5 } = {}) {
       score: Math.round(score * 10) / 10,
       titleHits,
       contentHits,
-      snippet: makeSnippet(doc, terms),
+      snippet: snippet ?? makeSnippet(doc, terms),
     })),
   }
+  if (error) result.error = error
+  return result
+}
+
+function scanRegex(re, text, cap = 100) {
+  re.lastIndex = 0
+  let count = 0
+  let index = -1
+  while (count < cap) {
+    const match = re.exec(text)
+    if (!match) break
+    if (match[0].length === 0) {
+      re.lastIndex++
+      continue
+    }
+    if (index < 0) index = match.index
+    count++
+  }
+  return { count, index }
+}
+
+export async function searchKnowledge(query, { limit = 5, mode = 'smart' } = {}) {
+  const q = String(query ?? '').trim()
+  const requestedMode = String(mode ?? 'smart').trim().toLowerCase()
+  const searchMode = SEARCH_MODES.includes(requestedMode) ? requestedMode : 'smart'
+  if (!q) {
+    const quality = { level: 'none', label: '无命中', reason: '查询为空。' }
+    return {
+      query: q, mode: searchMode, total: 0, hits: [], expanded: [], readableDocs: 0,
+      quality, fallback: makeFallback(q, quality),
+    }
+  }
+  const { docs, aliases } = await openKnowledge()
+
+  // 整句精确：不拆词、不别名扩展；去掉首尾引号，按规范化后的连续子串匹配。
+  if (searchMode === 'phrase') {
+    const phrase = normalizeText(q.replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, ''))
+    if (!phrase) {
+      return finalizeSearch({ q, mode: searchMode, docs, scored: [], limit })
+    }
+    const scored = []
+    for (const doc of docs) {
+      if (!doc.available) continue
+      const tc = countOccurrences(doc.titleLower, phrase, 4)
+      const pc = countOccurrences(doc.pathLower, phrase, 2)
+      const bc = countOccurrences(doc.contentLower, phrase, 50)
+      if (!tc && !pc && !bc) continue
+      let index = doc.contentLower.indexOf(phrase)
+      if (index < 0 && tc) index = 0
+      const content = index > 0 ? doc.contentLower : doc.content
+      scored.push({
+        doc, titleHits: tc, contentHits: bc, coreTitleHits: tc, maxTermWeight: 1, coreTermsMatched: 1,
+        score: tc * 40 + pc * 6 + bc * 1.1,
+        snippet: index >= 0 ? sliceSnippet(content, index) : '',
+      })
+    }
+    return finalizeSearch({ q, mode: searchMode, docs, scored, limit })
+  }
+
+  // 正则表达式：只做本地正则扫描，不执行任意代码；限制长度并挡住明显的嵌套量词。
+  if (searchMode === 'regex') {
+    if (q.length > 160) {
+      const error = '正则表达式过长（最多 160 个字符）。请缩短模式，或改用 smart / phrase 模式。'
+      return finalizeSearch({ q, mode: searchMode, docs, scored: [], limit, error })
+    }
+    let re
+    try {
+      re = new RegExp(q, 'gi')
+    } catch (err) {
+      const error = `正则表达式无效：${err?.message ?? err}`
+      return finalizeSearch({ q, mode: searchMode, docs, scored: [], limit, error })
+    }
+    const scored = []
+    for (const doc of docs) {
+      if (!doc.available) continue
+      const title = scanRegex(re, doc.title, 4)
+      const pathText = doc.sectionPath.join(' / ')
+      const pathHits = scanRegex(re, pathText, 4)
+      const content = scanRegex(re, doc.content, 50)
+      if (!title.count && !pathHits.count && !content.count) continue
+      scored.push({
+        doc, titleHits: title.count, contentHits: content.count, coreTitleHits: title.count, maxTermWeight: 1, coreTermsMatched: 1,
+        score: title.count * 40 + pathHits.count * 6 + content.count * 1.1,
+        snippet: content.index >= 0 ? sliceSnippet(doc.content, content.index) : '',
+      })
+    }
+    return finalizeSearch({ q, mode: searchMode, docs, scored, limit })
+  }
+
+  const terms = extractTerms(q, aliases)
+  const expanded = activeAliases(normalizeText(q), aliases).map(group => ({ name: group.name, terms: group.expand ?? [] }))
+  if (!terms.length) return finalizeSearch({ q, mode: searchMode, docs, scored: [], limit, expanded })
+  const requirements = searchMode === 'all' ? extractRequirements(q, aliases) : null
+  const scored = []
+  for (const doc of docs) {
+    if (!doc.available) continue
+    if (requirements && !requirements.every(group =>
+      group.some(alt => doc.titleLower.includes(alt) || doc.pathLower.includes(alt) || doc.contentLower.includes(alt)))) {
+      continue
+    }
+    let score = 0
+    let titleHits = 0
+    let contentHits = 0
+    let coreTitleHits = 0
+    let coreTermsMatched = 0
+    let maxTermWeight = 0
+    for (const { term, weight } of terms) {
+      const tc = countOccurrences(doc.titleLower, term, 4)
+      let matched = tc > 0
+      if (tc) {
+        titleHits += tc
+        score += weight * ((searchMode === 'title' ? 12 : 9) + Math.min(tc - 1, 2) * 2)
+      }
+      const pc = countOccurrences(doc.pathLower, term, 2)
+      if (pc) {
+        matched = true
+        score += weight * pc * (searchMode === 'title' ? 3 : 2.2)
+      }
+      if (searchMode !== 'title') {
+        const bc = countOccurrences(doc.contentLower, term, 40)
+        if (bc) {
+          matched = true
+          contentHits += bc
+          score += weight * Math.min(bc, 12) * 0.62
+        }
+      }
+      if (matched) {
+        maxTermWeight = Math.max(maxTermWeight, weight)
+        if (weight >= 1) {
+          coreTermsMatched++
+          if (tc) coreTitleHits += tc
+        }
+      }
+    }
+    if (score <= 0) continue
+    scored.push({ doc, score, titleHits, contentHits, coreTitleHits, maxTermWeight, coreTermsMatched })
+  }
+  return finalizeSearch({ q, mode: searchMode, docs, scored, limit, expanded, terms })
 }
 
 function compactKey(value) {

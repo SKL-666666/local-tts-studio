@@ -1,20 +1,21 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.2.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.3.0`。它提供：
 
 1. **「图寻模式」Agent 预设**：只做街景定位分析的提示词，不写代码、不跑工程任务；先观察、先大后小、查知识库、记录证据、诚实表达把握度。
-2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持模糊线索扩展检索，断网也能用。
+2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
 3. **证据账本**：把候选地点、支持/反对证据、可靠度、适用范围、待验证清单落在本地，不靠上下文记忆。
 4. **配额闸门**：按「每日图片任务 + 每图每服务 1/10 当日免费额度」预占外部查询次数；超额必须停下经用户明确同意。
+5. **`/tuxun` 内置速查指令**：交互式 DSH/触手界面的斜杠命令菜单里直接查本地知识库、读某篇原文、看目录或状态；不经过模型、不花 token。完整街景分析仍走「图寻模式」。
 
 > 目录：`streetview-geolocation-dsh-plugin`（街景地理定位 DSH 插件版）  
 > 姊妹项目：`../streetview-geolocation-model`（街景地理定位 Model 版）
 
 ## 当前状态
 
-- 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后重启 DSH 桌面端让 0.2.0 的五个工具与提示词生效。**
+- 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后重启 DSH 桌面端让 0.3.0 的多模式检索、提示词与 `/tuxun` 命令生效。**
 - 插件只声明预设，不向其他模式全局注入工具；工具只在「图寻模式」的 Agent 组合里出现。
-- 离线自检已覆盖：完整目录、可读/不可读文档、模糊检索、读取、目录浏览、五个工具的注册与调用、证据账本、配额闸门和落盘文件。
+- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、五个工具与 `/tuxun` 命令的注册和调用、证据账本、配额闸门和落盘文件。
 - 尚未在本次改动后重启真实客户端做端到端对话验收（见「已知边界」）。
 
 ## 怎么用
@@ -27,22 +28,38 @@
    - 用 `tuxun_kb_search` 查相关国家/地区的线索（支持描述性别名词）；
    - 需要细读时用 `tuxun_kb_read` 看原文或分段继续读；
    - 不知道搜什么时用 `tuxun_kb_catalog` 查完整目录；
-   - 遇到知识库没收录的事实，用联网搜索/抓取补证；
+   - 按工具给出的「检索强度」行动：强→读原文核对；中→原文确认；弱/无→最多换一次短词或看目录，仍不够就转现有 `web_search` / `web_fetch`（Bing、百度、语雀站内 `site:`）补证，不再反复刷本地检索；
    - 调外部数据/搜索 API 前先用 `tuxun_quota acquire` 预占，超出单图额度先征求你同意。
 
 **提示**：只在新建会话时选择模式；已有会话的预设组合在开始后不可切换。若列表或新工具暂时没显示，刷新客户端或重启 DSH 桌面端。
+
+### 不选模式也能秒查：`/tuxun`
+
+在带斜杠命令菜单的交互界面里输入：
+
+| 输入 | 作用 |
+|---|---|
+| `/tuxun 棱状电线杆` | 本地知识库速查（前 5 篇、强度、下一步） |
+| `/tuxun read japan 0` | 读《日本》原文前 3000 字；换数字即续读 offset |
+| `/tuxun catalog 中国` | 按标题/路径看目录条目（不带词看顶级目录） |
+| `/tuxun status` | 看当前证据账本与配额 |
+| `/tuxun help` | 简单帮助 |
+
+命令只面向用户输出，不写进模型对话，也不消耗 token；要拿速查结果继续推理，可把需要的摘录复制到「图寻模式」会话。`/tuxun` 只在交互式 DSH/触手命令服务存在时注册，无 UI 的 CLI 环境没有这个菜单入口，但五个工具照常工作。
 
 ## 工具
 
 | 工具 | 用途 | 主要参数 |
 |---|---|---|
-| `tuxun_kb_search` | 全文检索 253 篇可读正文；返回标题、slug、目录路径、原文链接、命中摘录和模糊扩展说明 | `query` 必填；`limit` 1–10，默认 5 |
+| `tuxun_kb_search` | 检索 253 篇可读正文；返回标题、slug、路径、链接、摘录、模糊扩展、检索强度（强/中/弱/无）和弱命中/无命中时的 Bing/百度外搜建议 | `query` 必填；`mode`：`smart` 默认 / `all` 每词命中 / `phrase` 整句 / `regex` 正则 / `title` 标题目录；`limit` 1–10，默认 5 |
 | `tuxun_kb_read` | 读文章；可用 slug、唯一标题片段或语雀链接；长文分段读；不可读文档会说明原因 | `ref` 必填；`offset` 已读字数，默认 0；`limit` 200–20000，默认 8000 |
 | `tuxun_kb_catalog` | 不带 `query` 看顶级目录；带 `query` 按标题/路径找条目；共 262 篇 DOC（另 43 目录分组、6 外链） | `query` 可选；`limit` 1–200，默认 60 |
 | `tuxun_ledger` | 证据账本：`open` / `add_hypothesis` / `add_evidence` / `update_evidence` / `update_hypothesis` / `add_next_check` / `status` / `export` / `close` | `action` 必填；证据可关联候选、标可靠度/尺度/适用条件 |
 | `tuxun_quota` | 配额闸门：`status` 看额度；`start_image` 新图片任务；`acquire` 预占；`approve` 登记用户同意后的超额 | `action` 必填；`service`、`units`、`purpose`/`note` |
 
 查询建议短而具体：`马来西亚 车牌`、`日本 电线杆`、`Gen 4`、`路桩`。也支持自然描述，如 `棱状电线杆`（会扩展为凹槽/条纹/棱柱/螺纹等同义说法再检索）。  
+例如 `tuxun_kb_search(query="Gen ?[1-4]", mode="regex")`、`tuxun_kb_search(query="日本 电线杆", mode="all")`、`tuxun_kb_search(query="电线杆", mode="phrase")`。只命中零散二元组等低权重碎片会判「弱」，不会因为命中篇数多就冒充强；弱/无命中的输出自带 `site:yuque.com/chaofun/tuxun`、Bing、百度搜索词/链接，并提醒先 `tuxun_quota acquire service=web_search`。`tuxun_kb_search` 本身不联网，不会自动调用搜索工具；由 Agent 看完强度后决定去用现有 `web_search` / `web_fetch`。
+
 例如 `tuxun_kb_read(ref="japan", offset=0, limit=2000)`；读到 `end=2000` 后，下次传 `offset=2000`。
 
 ## 配额闸门
@@ -75,6 +92,7 @@
 ## 预设里装了什么
 
 - **persona**：内嵌在 `cordis.patch.yml` 的中文图寻分析提示词，`complete: true`，不拼默认的通用/编程提示词；含知识库检索、模糊描述、证据账本、配额闸门规则。
+- **persona 搜索决策树（0.3.0 新增）**：按检索强度行动；知识库弱/无命中或需最新事实时，直接使用现有 `web_search` / `web_fetch`（Bing、百度、站内 `site:`）外搜，不另造搜索工具、不反复刷本地库。
 - **tool-fs**：只读（`read`、`readImage`），用于看用户给的本地图片路径；不能写文件或改代码。
 - **tool-web**：联网搜索与网页抓取。
 - **tool-tuxun-knowledge**：本插件五个工具。
@@ -115,13 +133,14 @@ dsh plugin --profile desktop add "link:C:/Users/yifen/Desktop/project/应用项�
 node scripts/selftest.mjs
 ```
 
-预期 `ok: true`，当前基线：`docs: 262`、`readable: 253`、`unavailable: 9`、五个工具、`quotaChecks {perImageBase:50, approvedExtra:1, dailyUsed:51, dailyLimit:500, imageLimit:10}`、`ledgerChecks {hypotheses:4, evidence:2}`。自检使用独立临时状态目录并在结束后删除。
+预期 `ok: true`，当前基线：`docs: 262`、`readable: 253`、`unavailable: 9`、五个工具、`commands: ["tuxun"]`、`searchChecks {modes:["smart","all","phrase","regex","title"], fuzzyQuality:"strong", weakFallback:true}`、`quotaChecks {perImageBase:50, approvedExtra:1, dailyUsed:51, dailyLimit:500, imageLimit:10}`、`ledgerChecks {hypotheses:4, evidence:2}`。自检使用独立临时状态目录并在结束后删除。
 
 ### 目录结构
 
 ```text
-src/index.js        工具定义与注册（5 个工具）、结果排版
-src/knowledge.js    检索、别名扩展、文章读取、目录浏览
+src/index.js        工具定义与注册（5 个工具）、结果排版（含检索强度/外搜建议）
+src/knowledge.js    5 种检索模式、质量评估、别名扩展、文章读取、目录浏览
+src/commands.js     `/tuxun` 斜杠命令（速查/读文/目录/状态）
 src/ledger.js       证据账本（本地文件）
 src/quota.js        配额闸门（本地文件）
 src/storage.js      状态路径、原子写入、按文件串行
@@ -141,5 +160,7 @@ docs/               前期研究方案与设计文档
 - 证据账本只做结构化记录和计数展示，不自动计算概率、不替模型做最终定位；结果质量取决于证据是否诚实、完整。
 - 配额闸门只统计经 `tuxun_quota acquire` 的调用；内置联网工具与自行发起的 HTTP 不在传输层拦截（协作式，不是安全强制）。默认每日 500 次是本地预算假设，不是任何特定免费 API 的官方额度。
 - 本阶段没有集成卫星/街景/路网/地形 API 的现场取数工具或反向图搜执行器；外部取数仍需后续工具/脚本，并先在闸门里登记。
-- `total` 是候选篇数（命中查询任一词即计入），不是精确相关度；模糊别名只覆盖预置同义说法，没命中的长句可拆成短词。
-- 目录日期：2026-12-18；知识库升级、账本与闸门实现：2026-12-19。
+- `total` 是候选篇数（命中查询任一词即计入），不是精确相关度；模糊别名只覆盖预置同义说法，没命中的长句可拆成短词。检索强度是按命中位置与词项权重算的启发式标签，不是模型置信度。
+- `regex` 只做本地正则扫描（上限 160 字符、逐篇最多计数 50 次），复杂正则可能较慢；`phrase` 是规范化后的连续子串，不跨标点/换行。`all` 对无空格长句较严格，建议用空格分隔关键词。
+- `/tuxun` 依赖界面组合了 `commands` 注册表；是否显示在手机/触手菜单由此决定。命令不能被模型调用（它是面向用户的斜杠命令），离线自检只验证了注册和 handler，未做真实 UI 点击验收。
+- 目录日期：2026-12-18；知识库/多模式检索/`/tuxun` 升级、账本与闸门实现：2026-12-19。

@@ -45,6 +45,33 @@ try {
   assert.ok(fuzzy.total > 0, '模糊电线杆描述应有检索结果')
   assert.ok(fuzzy.expanded?.length >= 1, '应报告扩展词')
   assert.ok(fuzzy.hits.some(h => /电线杆|电杆/.test(h.title)), '前五篇应包含电线杆主题')
+  assert.equal(fuzzy.mode, 'smart')
+  assert.equal(fuzzy.quality.level, 'strong')
+  assert.equal(fuzzy.fallback.recommended, false)
+  const snippetText = fuzzy.hits.map(h => h.snippet).join(' ')
+  assert.ok(!/cdn\.nlark|https?:\/\/|\.(?:com|cn|net|org|io|me|tv|info|top|xyz)\/yuque|!\[|<[a-z/]/i.test(snippetText), '摘录不应夹带截断的 URL、Markdown 图片或 HTML 标签')
+
+  const allHits = await searchKnowledge('日本 电线杆', { mode: 'all', limit: 3 })
+  assert.ok(allHits.total > 0, 'all 模式应有命中')
+  assert.ok(allHits.total < 140, 'all 模式应比 smart 更严格')
+  assert.equal(allHits.hits[0].title.includes('电线杆'), true)
+  const phraseHits = await searchKnowledge('电线杆', { mode: 'phrase', limit: 2 })
+  assert.equal(phraseHits.total > 0, true)
+  const regexHits = await searchKnowledge('Gen ?[1-4]', { mode: 'regex', limit: 2 })
+  assert.equal(regexHits.total > 0, true)
+  const titleHits = await searchKnowledge('日本', { mode: 'title', limit: 2 })
+  assert.equal(titleHits.hits[0].slug, 'japan')
+  const badRegex = await searchKnowledge('[', { mode: 'regex' })
+  assert.match(badRegex.error ?? '', /正则表达式无效/)
+  assert.equal(badRegex.hits.length, 0)
+  const noisy = await searchKnowledge('qwertyuiopzxcv不存在的线索', { limit: 2 })
+  assert.equal(noisy.quality.level, 'weak')
+  assert.equal(noisy.fallback.recommended, true)
+  assert.match(noisy.fallback.siteQuery, /^site:yuque\.com\/chaofun\/tuxun /)
+  const none = await searchKnowledge('zzzzzz-no-such-clue', { limit: 2 })
+  assert.equal(none.hits.length, 0)
+  assert.equal(none.quality.level, 'none')
+  assert.equal(none.fallback.recommended, true)
 
   const japan = await readArticle('japan', { limit: 500 })
   assert.equal(japan.status, 'ok')
@@ -76,16 +103,44 @@ try {
 
   // ---- 工具注册 + 账本 + 配额：全部经注册后的工具入口调用 ----
   const registered = new Map()
+  const registeredCommands = new Map()
   const ctx = {
     tools: { register(tool) { registered.set(tool.name, tool); return () => {} } },
+    commands: { register(definition) { registeredCommands.set(definition.name, definition); return () => {} } },
+    inject(services, callback) { if (services.includes('commands') && this.commands) callback(this) },
     effect(fn) { return fn() },
   }
   plugin.apply(ctx)
   assert.deepEqual([...registered.keys()], expectedTools)
+  assert.deepEqual([...registeredCommands.keys()], ['tuxun'])
+  assert.deepEqual(registered.get('tuxun_kb_search').parameters.properties.mode.enum, ['smart', 'all', 'phrase', 'regex', 'title'])
   const searchText = await registered.get('tuxun_kb_search').execute({ query: '日本 电线杆', limit: 2 })
   assert.match(searchText, /日本/)
+  assert.match(searchText, /检索强度：强/)
   assert.equal(typeof searchText, 'string')
   assert.equal(registered.get('tuxun_kb_read').output.schema.type, 'string')
+  const missingText = await registered.get('tuxun_kb_search').execute({ query: 'zzzzzz-no-such-clue' })
+  assert.match(missingText, /没有检索到/)
+  assert.match(missingText, /site:yuque\.com\/chaofun\/tuxun/)
+  assert.match(missingText, /https:\/\/www\.bing\.com\/search\?q=/)
+  assert.match(missingText, /tuxun_quota/)
+
+  // ---- `/tuxun` 命令：不产生模型消息，直接返回知识库速查结果；JSON 参数传给 handler 即可 ----
+  const tuxunCommand = registeredCommands.get('tuxun')
+  assert.equal(typeof tuxunCommand.handler, 'function')
+  const cmdHelp = await tuxunCommand.handler({ rawInput: '' })
+  assert.equal(cmdHelp.kind, 'success')
+  assert.match(cmdHelp.text, /\/tuxun read <slug>/)
+  const cmdSearch = await tuxunCommand.handler({ rawInput: '棱状电线杆' })
+  assert.equal(cmdSearch.kind, 'success')
+  assert.match(cmdSearch.text, /检索强度：强/)
+  assert.match(cmdSearch.text, /\/tuxun read /)
+  const cmdRead = await tuxunCommand.handler({ rawInput: 'read japan 0' })
+  assert.equal(cmdRead.kind, 'success')
+  assert.match(cmdRead.text, /《日本》 \[japan\]/)
+  const cmdMissing = await tuxunCommand.handler({ rawInput: 'zzzzzz-no-such-clue' })
+  assert.match(cmdMissing.text, /Bing：/)
+  assert.match(cmdMissing.text, /site%3Ayuque\.com%2Fchaofun%2Ftuxun/)
 
   const ledger = registered.get('tuxun_ledger')
   const quota = registered.get('tuxun_quota')
@@ -186,6 +241,12 @@ try {
     unavailable: unavailable.length,
     fuzzyTop: fuzzy.hits[0].title,
     tools: [...registered.keys()],
+    commands: [...registeredCommands.keys()],
+    searchChecks: {
+      modes: ['smart', 'all', 'phrase', 'regex', 'title'],
+      fuzzyQuality: fuzzy.quality.level,
+      weakFallback: noisy.fallback.recommended,
+    },
     quotaChecks: { perImageBase: 50, approvedExtra: 1, dailyUsed: 51, dailyLimit: 500, imageLimit: 10 },
     ledgerChecks: { hypotheses: exported.hypotheses.length, evidence: exported.evidence.length },
   }))

@@ -1,8 +1,9 @@
 /**
  * 图寻模式 · DSH 插件
- * 工具：知识库检索/读取/目录 + 证据账本 + 配额闸门。
+ * 工具：知识库多模式检索/读取/目录 + 证据账本 + 配额闸门；UI 可用时另挂 /tuxun 速查命令。
  */
-import { browseCatalog, readArticle, searchKnowledge } from './knowledge.js'
+import { browseCatalog, readArticle, searchKnowledge, SEARCH_MODE_LABELS } from './knowledge.js'
+import { registerTuxunCommands } from './commands.js'
 import {
   LedgerError, addEvidence, addHypothesis, addNextCheck, closeCase, formatLedger,
   getLedger, openCase, updateEvidence, updateHypothesis,
@@ -40,13 +41,34 @@ function makeTool({ name, description, properties = {}, required = [], execute }
 
 function formatSearch(result, limit) {
   const { query, total, hits } = result
+  const modeLabel = SEARCH_MODE_LABELS[result.mode] ?? result.mode ?? '智能加权'
+  if (result.error) return `图寻知识库检索失败：${result.error}`
+  const quality = result.quality ?? { level: 'unknown', label: '未评估', reason: '' }
   const expandedNote = result.expanded?.length
     ? `模糊线索扩展：${result.expanded.map(g => `${g.name} → ${g.terms.join(' / ')}`).join('；')}`
     : null
+  const fallback = result.fallback
+  const externalHint = fallback?.recommended
+    ? [
+        '知识库检索本身不联网。不要反复换词刷检索；可用现有 web_search 搜外网，或用 web_fetch 直接打开下面链接（不需要另装搜索工具）。',
+        `外搜词：“${fallback.query}”${fallback.siteQuery ? `；语雀站内：${fallback.siteQuery}` : ''}`,
+        `Bing：${fallback.bingUrl}`,
+        `百度：${fallback.baiduUrl}`,
+        '外搜前先按规则调用 tuxun_quota（service=web_search）；外搜只作线索，引用要核对原文/日期，知识库未收录的内容不要编。',
+      ].join('\n')
+    : null
   if (!hits.length) {
-    return [`图寻知识库：没有检索到与“${query}”相关的文章。`, expandedNote, '试试更短的关键词（如：电线杆、车牌、路桩、日本、沙漠），多个关键词用空格分隔。'].filter(Boolean).join('\n')
+    return [
+      `图寻知识库：没有检索到与“${query}”相关的文章（模式：${modeLabel}；检索强度：${quality.label}）。`,
+      quality.reason ? `判定：${quality.reason}` : null,
+      expandedNote,
+      '下一步：先试更短的关键词（如：电线杆、车牌、路桩、日本、沙漠），多个关键词用空格分隔；题目更像查文章时可试 mode="title"，不确定该搜什么用 tuxun_kb_catalog 看目录。',
+      externalHint,
+      '若用于每日挑战或多人竞技，注意《图寻文档》规则禁止用搜索引擎检索街景信息答题；这里的外搜建议用于练习、学习或非竞技查证。',
+    ].filter(Boolean).join('\n')
   }
-  const lines = [`图寻知识库检索“${query}”：共 ${total} 篇相关，显示前 ${Math.min(hits.length, limit)} 篇。`]
+  const lines = [`图寻知识库检索“${query}”（${modeLabel}）：共 ${total} 篇候选，显示前 ${Math.min(hits.length, limit)} 篇；检索强度：${quality.label}。`]
+  if (quality.reason) lines.push(`判定：${quality.reason}`)
   if (expandedNote) lines.push(expandedNote)
   hits.forEach((hit, i) => {
     lines.push('')
@@ -57,7 +79,14 @@ function formatSearch(result, limit) {
     if (hit.snippet) lines.push(`   摘录：${hit.snippet}`)
   })
   lines.push('')
-  lines.push('用 tuxun_kb_read(ref="上面的 slug") 读全文；长文可带 offset 分段读。')
+  if (quality.level === 'strong') {
+    lines.push('下一步：优先用 tuxun_kb_read(ref="上面的 slug") 读最相关 1–2 篇原文核对；长文带 offset 分段读。强命中只说明相关度高，不等于图中线索已确认。')
+  } else if (quality.level === 'medium') {
+    lines.push('下一步：命中中等，只算可能相关。读原文确认；若线索描述的是知识库没覆盖的具体变化/最新事实，再用现有 web_search / web_fetch 查外网，不要凭标题当结论。')
+  } else {
+    lines.push('下一步：命中偏弱，只能当线索，不能直接当结论。读前几篇确认；也可换更短或更具体的线索词。')
+    if (externalHint) lines.push(externalHint)
+  }
   return lines.join('\n')
 }
 
@@ -118,15 +147,17 @@ function formatCatalog(result) {
 
 const searchTool = makeTool({
   name: 'tuxun_kb_search',
-  description: '检索《图寻文档》本地中文知识库（完整目录 262 篇，其中 253 篇正文可读；含各国/地区线索、车牌、路桩、电线杆、道路标线、建筑、植被、街景覆盖与游戏机制）。支持模糊描述别名扩展（如“棱状电线杆”会扩展为凹槽/条纹/棱柱/螺纹等；别写说明），返回标题、slug、路径、链接和摘录。做图寻判断前查具体特征；多个关键词用空格分隔。',
+  description: '检索《图寻文档》本地中文知识库（完整目录 262 篇，253 篇正文可读；含各国/地区线索、车牌、路桩、电线杆、道路标线、建筑、植被、街景覆盖与游戏机制）。默认 smart 模式做加权检索并扩展描述性别名（“棱状电线杆”扩展为凹槽/条纹/棱柱/螺纹等）；mode 还支持 all（每个词都要命中）、phrase（整句精确）、regex（正则）、title（只查标题/目录）。输出会给出「检索强度」强/中/弱/无和下一步建议：强就 read 原文；弱或无时最多再换一次短词/查目录，仍不行就用现有 web_search 或 web_fetch 搜 Bing、百度（本工具不联网、不自动搜），不要编造知识库没有的内容。做图寻判断前先查具体特征；多个关键词用空格分隔。',
   properties: {
-    query: { type: 'string', description: '关键词，如“马来西亚 车牌”“日本 电线杆”“Gen 4”' },
+    query: { type: 'string', description: '关键词，如“马来西亚 车牌”“日本 电线杆”“Gen 4”；这里做本地检索，不要写 site: 等搜索引擎语法' },
+    mode: { type: 'string', description: '检索模式：smart 默认加权+模糊别名；all 全部词命中；phrase 整句精确；regex 正则表达式（如“Gen ?[1-4]”）；title 只查标题/目录', enum: ['smart', 'all', 'phrase', 'regex', 'title'] },
     limit: { type: 'number', description: '返回篇数，1–10，默认 5' },
   },
   required: ['query'],
   async execute(args) {
     const limit = Math.max(1, Math.min(10, Math.trunc(args.limit ?? 5)))
-    const result = await searchKnowledge(String(args.query), { limit })
+    const mode = args.mode ? String(args.mode) : 'smart'
+    const result = await searchKnowledge(String(args.query), { limit, mode })
     return formatSearch(result, limit)
   },
 })
@@ -297,4 +328,8 @@ export function apply(ctx) {
   for (const tool of tools) {
     ctx.effect(() => ctx.tools.register(tool), `tuxun-knowledge.${tool.name}`)
   }
+  // 交互式 DSH / 触手界面有 commands 注册表时，额外挂一个 `/tuxun` 斜杠菜单入口。
+  // 无 UI / 无 commands 的环境不受影响，五个工具照常注册。
+  if (typeof ctx.inject === 'function') ctx.inject(['commands'], commandCtx => registerTuxunCommands(commandCtx))
+  else if (ctx.commands) registerTuxunCommands(ctx)
 }
