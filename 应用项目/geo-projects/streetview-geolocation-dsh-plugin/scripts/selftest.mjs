@@ -35,6 +35,19 @@ try {
     /1\. 分析图片[\s\S]*?2\. 引擎搜索[\s\S]*?3\. 调用知识库[\s\S]*?4\. 查询数据[\s\S]*?5\. 确定位置/,
   )
   assert.match(patch, /至少落到一级行政区\/地级市[\s\S]*?100 米内范围[\s\S]*?10 米级/)
+  // 图寻模式不能阉割默认编程工具，且要提醒模型在预算内大胆用额度与大范围脚本枚举。
+  assert.match(patch, /name: '@deepseek-ai\/dsh-tool-pwsh'/)
+  assert.match(patch, /name: '@deepseek-ai\/dsh-tool-bash'/)
+  assert.match(patch, /name: '@deepseek-ai\/dsh-tool-fs-search'/)
+  assert.match(patch, /name: '@deepseek-ai\/dsh-tool-jobs'/)
+  assert.doesNotMatch(patch, /不写软件/)
+  assert.match(patch, /不要怜惜额度/)
+  assert.match(patch, /大规模枚举与批处理/)
+  const clientSource = await readFile(path.join(root, 'client.js'), 'utf8')
+  assert.match(clientSource, /label: '图寻设置'/, '左侧栏应保留图寻设置入口')
+  assert.match(clientSource, /id: MAP_TAB_ID/, '右侧栏应保留图寻地点图标签页')
+  assert.doesNotMatch(clientSource, /MAP_PANEL_ID|label: '图寻地图'/, '左侧栏不应再注册独立图寻地图入口')
+  assert.doesNotMatch(clientSource, /name: 'sidebar\.panellist',[^\n]*MAP_KIND/, '地图不得注册到左侧栏')
   assert.equal(plugin.name, 'dsh-tuxun-knowledge')
   assert.deepEqual(plugin.inject, ['tools'])
   const expectedTools = [

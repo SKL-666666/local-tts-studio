@@ -1,7 +1,7 @@
 /**
- * 图寻参数 · DSH Web 客户端半边
+ * 图寻设置 · DSH Web 客户端半边
  *
- * 在全局左侧栏注册「图寻参数」入口，并在主区域注册同名调参页面。
+ * 在全局左侧栏注册「图寻设置」入口，并在主区域注册同名调参页面。
  * 读写走 Host 路由 /plugins/dsh-tuxun-knowledge/config（同源、带 DSH 鉴权）。
  * 本文件是手写的浏览器模块，不经过构建；加载器格式参考 dsh-harmony-watch。
  */
@@ -16,7 +16,6 @@ window.__ModuleLoader__.load({
 
     const PANEL_ID = 'dsh-tuxun-knowledge'
     const ENDPOINT = '/plugins/dsh-tuxun-knowledge/config'
-    const MAP_PANEL_ID = 'dsh-tuxun-map'
     const MAP_ENDPOINT = '/plugins/dsh-tuxun-knowledge/map'
     const MAP_KIND = 'tuxun-map'
     const MAP_TAB_ID = 'dsh-tuxun-knowledge.map'
@@ -77,7 +76,7 @@ window.__ModuleLoader__.load({
             : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
         })
       } catch (err) {
-        throw new Error('连接不到 DSH 的图寻参数接口：' + String(err?.message ?? err))
+        throw new Error('连接不到 DSH 的图寻设置接口：' + String(err?.message ?? err))
       }
       const text = await response.text()
       let json
@@ -86,7 +85,7 @@ window.__ModuleLoader__.load({
       } catch {
         throw new Error(
           response.status === 401 || response.status === 403
-            ? '没有权限访问图寻参数（' + response.status + '），请确认已登录 DSH。'
+            ? '没有权限访问图寻设置（' + response.status + '），请确认已登录 DSH。'
             : '接口返回的不是 JSON（HTTP ' + response.status + '）',
         )
       }
@@ -389,7 +388,7 @@ window.__ModuleLoader__.load({
       }
 
       if (showAdvanced) {
-        return h(ConfigPage, { onBack: () => setShowAdvanced(false), backLabel: '← 返回图寻参数' })
+        return h(ConfigPage, { onBack: () => setShowAdvanced(false), backLabel: '← 返回图寻设置' })
       }
 
       const activeMode = activeModeOf(draft)
@@ -406,7 +405,7 @@ window.__ModuleLoader__.load({
             h(
               'div',
               null,
-              h('h1', { className: 'txp-title' }, '图寻参数'),
+              h('h1', { className: 'txp-title' }, '图寻设置'),
               h('p', { className: 'txp-sub' }, '每题时长、工具调用上限、常用模式与补充提示词；保存后立即生效。'),
             ),
             h(
@@ -584,7 +583,7 @@ window.__ModuleLoader__.load({
             h(
               'div',
               null,
-              h('h1', { className: 'txp-title' }, '图寻参数 · 高级设置'),
+              h('h1', { className: 'txp-title' }, '图寻设置 · 高级设置'),
               h('p', { className: 'txp-sub' }, '调整每日图片任务、每日时间预算、闸门、各服务额度与可选的服务 Key；保存后立即写入本机配置，下一次工具调用生效。'),
             ),
             h(
@@ -970,7 +969,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function MapHeader({ snapshot, state, onRefresh, onBack, onDock }) {
+    function MapHeader({ snapshot, state, onRefresh, onBack }) {
       const current = state.snapshot?.current
       const total = current?.hypotheses?.length ?? 0
       const located = (current?.hypotheses ?? []).filter(h => typeof h.lat === 'number' && typeof h.lon === 'number').length
@@ -982,7 +981,6 @@ window.__ModuleLoader__.load({
             current ? (current.title + ' · ' + located + '/' + total + ' 个候选有坐标' + (current.status === 'closed' ? ' · 已封案' : '')) : '暂无案件',
           ),
         ),
-        onDock ? h('button', { type: 'button', style: b, onClick: onDock }, '停靠到右侧栏') : null,
         h('button', { type: 'button', style: b, onClick: onRefresh }, '刷新'),
         onBack ? h('button', { type: 'button', style: b, onClick: onBack }, '返回') : null,
       )
@@ -1004,16 +1002,6 @@ window.__ModuleLoader__.load({
       }))
     }
 
-    function MapPage({ onBack, onDock }) {
-      const state = useMapSnapshot(3000)
-      return h('div', { className: 'txp-map-page', style: { height: '100%', width: '100%', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', overflow: 'hidden' } },
-        h(MapHeader, { snapshot: state.snapshot, state, onRefresh: state.refresh, onBack, onDock }),
-        state.error ? h('div', { style: { padding: '6px 14px', color: 'var(--dsw-alias-label-danger, #ef4444)', fontSize: 12 } }, '读取地图数据失败：' + state.error) : null,
-        h(GeoMap, { snapshot: state.snapshot }),
-        h(MapLegend, { snapshot: state.snapshot }),
-      )
-    }
-
     function MapSidebar() {
       const state = useMapSnapshot(3000)
       return h('div', { style: { height: '100%', width: '100%', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', overflow: 'hidden' } },
@@ -1025,36 +1013,17 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function MapIcon({ size = 16 }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', style: { flex: 'none' } },
-        h('path', { d: 'M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z' }),
-        h('circle', { cx: 12, cy: 10, r: 2.5 }),
-      )
-    }
-
     function apply(ctx) {
       const slots = ctx.get ? ctx.get('slots') : undefined
       if (!slots) return
       const back = () => {
         try { ctx.get('layout')?.selectPanel(null) } catch {}
       }
-      const dock = () => {
-        try {
-          const right = ctx.get ? ctx.get('sidebarRight') : undefined
-          if (right?.openTab) right.openTab(MAP_KIND)
-        } catch {}
-      }
       slots.inject('sidebar.panellist', () =>
-        slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 12, label: '图寻参数' }, PanelIcon),
-      )
-      slots.inject('sidebar.panellist', () =>
-        slots.register({ name: 'sidebar.panellist', id: MAP_PANEL_ID, order: 13, label: '图寻地图' }, MapIcon),
+        slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 12, label: '图寻设置' }, PanelIcon),
       )
       slots.inject('main', () =>
         slots.register({ name: 'main', key: PANEL_ID }, () => h(SimpleConfigPage, { onBack: back })),
-      )
-      slots.inject('main', () =>
-        slots.register({ name: 'main', key: MAP_PANEL_ID }, () => h(MapPage, { onBack: back, onDock: dock })),
       )
       // 右侧栏第一个 Tab：在右栏默认引导页中提供「图寻地点图」入口，可停靠并自动刷新。
       const tabs = ctx.get ? ctx.get('sidebarRightTabs') : undefined
