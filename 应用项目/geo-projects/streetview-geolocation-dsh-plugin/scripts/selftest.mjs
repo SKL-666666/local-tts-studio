@@ -40,7 +40,7 @@ try {
   const expectedTools = [
     'tuxun_kb_search', 'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_ledger', 'tuxun_quota',
     'tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview',
-    'tuxun_reverse_image',
+    'tuxun_image_view', 'tuxun_reverse_image',
   ]
   assert.deepEqual(plugin.tools.map(t => t.name), expectedTools)
 
@@ -512,24 +512,34 @@ try {
   assert.match(reverseOut, /瑞士/)
   assert.match(reverseOut, /伯恩州/)
   assert.equal(geoAcquireLog.at(-1), 'geocode')
-  const roadsOut = await mockGeoTools.tuxun_roads.execute({ latitude: 46.6863, longitude: 7.8632 })
+  const roadsOut = await mockGeoTools.tuxun_roads.execute({ latitude: 46.6863, longitude: 7.8632, observedAxes: '90,42', toleranceDeg: 5 })
   assert.match(roadsOut, /Höheweg/)
   assert.match(roadsOut, /\[K4\]/)
   assert.match(roadsOut, /Hauptstrasse/)
   assert.match(roadsOut, /桥/)
   assert.match(roadsOut, /最近路段走向 90°\/270°（轴线，正北顺时针）；最近点距 0 m/)
   assert.match(roadsOut, /最近路段走向 42°\/222°（轴线，正北顺时针）/)
+  assert.match(roadsOut, /路网几何匹配（仅轴对齐）：观测无向轴线 90°、42°；容差 ±5°；在最近 2 条有走向道路中匹配 2\/2 → 轴对齐分 100\/100/)
+  assert.match(roadsOut, /不含左右\/岔口夹角\/单行\/路面\/距离/)
+  const roadsMiss = await mockGeoTools.tuxun_roads.execute({ latitude: 46.6863, longitude: 7.8632, observedAxes: '135', toleranceDeg: 5 })
+  assert.match(roadsMiss, /匹配 0\/1 → 轴对齐分 0\/100/)
+  assert.match(roadsMiss, /观测 135° → 最近候选路轴 90°（偏差 45\.0°，未匹配）/)
+  assert.ok(geoAcquireLog.includes('road'))
   assert.equal(geoAcquireLog.at(-1), 'road')
   const terrainOut = await mockGeoTools.tuxun_terrain.execute({ latitude: 46.6863, longitude: 7.8632, radiusM: 800, steps: 3 })
   assert.match(terrainOut, /中心附近高程：600 m|最低 580 m/)
   assert.match(terrainOut, /最低 580 m/)
   assert.match(terrainOut, /近似坡度约 1\.8%/)
+  assert.match(terrainOut, /八方位各自最大仰角：/)
+  assert.match(terrainOut, /仰角最高采样点：/)
+  assert.match(terrainOut, /视点取中心地面（eyeHeightM=0/)
   assert.equal(geoAcquireLog.at(-1), 'terrain')
   const satelliteOut = await mockGeoTools.tuxun_satellite.execute({ latitude: 46.6863, longitude: 7.8632, spanM: 700, size: 512 })
   const satellitePath = satelliteOut.match(/卫星影像已保存：([^\n]+)/)?.[1]
   assert.ok(satellitePath?.startsWith(geoDir), '卫星图应保存到注入的 artifactDir')
   assert.deepEqual([...await readFile(satellitePath)], [0x89, 0x50, 0x4e, 0x47, 0x00, 0x01])
-  assert.match(satelliteOut, /下一步：立刻调用.*read_image/)
+  assert.match(satelliteOut, /下一步：先看原图，再用 read_image 读取下面与疑点对应的自动裁片/)
+  assert.match(satelliteOut, /自动裁切放大不可用|自动裁切放大（已随原图生成/)
   assert.equal(geoAcquireLog.at(-1), 'satellite')
   const streetOut = await mockGeoTools.tuxun_streetview.execute({ latitude: 46.6863, longitude: 7.8632 })
   assert.match(streetOut, /id 42/)
@@ -539,6 +549,19 @@ try {
   assert.ok(streetPath?.startsWith(geoDir), '街景图应保存到注入的 artifactDir')
   assert.deepEqual([...await readFile(streetPath)], [0xff, 0xd8, 0xff, 0xe0, 0x00])
   assert.equal(geoAcquireLog.at(-1), 'streetview')
+  const viewSample = path.join(geoDir, 'view-sample.png')
+  // 有效的小 PNG：验证本地 Pillow 自动裁出四角+中心并放大（不联网、不计配额）。
+  await writeFile(viewSample, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAARUlEQVR42u3PAQkAMAgAMH0QMxnH+G8hCFuD5XTFZS+OExAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQENjzAXEnAUYiSLXMAAAAAElFTkSuQmCC', 'base64'))
+  const geoLogBeforeView = geoAcquireLog.length
+  const viewOut = await mockGeoTools.tuxun_image_view.execute({ path: viewSample, region: 'auto', target: 512 })
+  assert.match(viewOut, /自动裁切放大（源图 64×48/)
+  assert.match(viewOut, /左上：.*\.png（280×208）/)
+  assert.match(viewOut, /中心：.*\.png（256×192）/)
+  assert.match(viewOut, /下一步：先看原图/)
+  assert.equal(geoAcquireLog.length, geoLogBeforeView, '本地裁切不应登记外部配额')
+  const customView = await mockGeoTools.tuxun_image_view.execute({ path: viewSample, region: 'center', target: 128, enhance: true })
+  assert.match(customView, /局部裁切放大（中心，区域 25%\/25%\/75%\/75%；已做灰度自动对比度/)
+  assert.match(await mockGeoTools.tuxun_image_view.execute({}), /无法执行：需要本地图片 path/)
   const geoCallsBeforeInvalid = geoAcquireLog.length
   assert.match(await mockGeoTools.tuxun_geocode.execute({ action: 'search' }), /无法执行：search 需要非空 query/)
   assert.equal(geoAcquireLog.length, geoCallsBeforeInvalid, '参数校验失败不能先扣配额')

@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { acquireQuota, formatAcquireResult, QuotaError } from './quota.js'
 import { getProviderKeys, KeyStoreError } from './provider-keys.js'
+import { autoInspectImage, formatAutoViewNotice, inspectImageView } from './image-view.js'
 
 export class GeoError extends Error {}
 
@@ -125,10 +126,26 @@ function nearestRoadGeometry(points, queryLat, queryLon) {
     const dist = Math.hypot(px, py)
     if (!best || dist < best.distance) {
       const bearing = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360
-      best = { distance: dist, bearing };
+      const entry = dist > 0.5 ? (Math.atan2(px, py) * 180 / Math.PI + 360) % 360 : null
+      best = { distance: dist, bearing, entry }
     }
   }
   return best
+}
+
+/** 解析模型从截图换算的道路无向轴线（统一到 0–180°）；转换失败抛 GeoError。 */
+function parseObservedAxes(raw) {
+  if (raw == null || raw === '') return []
+  const tokens = Array.isArray(raw) ? raw : String(raw).split(/[，,;；\s]+/)
+  const values = tokens.filter(token => String(token).trim() !== '').map(Number)
+  if (values.length > 8) throw new GeoError('observedAxes 最多 8 个角度')
+  if (values.some(v => !Number.isFinite(v) || v < -360 || v > 720)) throw new GeoError('observedAxes 应为角度数字（如 35,105），最多 8 个')
+  return values.map(v => ((v % 180) + 180) % 180)
+}
+
+function axisDifference(a, b) {
+  const diff = Math.abs(a - b) % 180
+  return Math.min(diff, 180 - diff)
 }
 
 function cleanText(value, max = 180) {
@@ -192,6 +209,41 @@ function formatTerrain({ values, pts, p, n, heading, sourceLine, channel }) {
     const slopePct = Math.hypot(dzdx, dzdy)
     const aspect = (Math.atan2(dzdx, dzdy) * 180 / Math.PI + 360) % 360
     lines.push(`中心处近似坡度约 ${slopePct.toFixed(1)}%（东向升 ${dzdx >= 0 ? '+' : ''}${dzdx.toFixed(1)}%、北向升 ${dzdy >= 0 ? '+' : ''}${dzdy.toFixed(1)}%）；上坡方向约 ${Math.round(aspect)}°（自正北顺时针）。只按低分辨率格网有限差分，只能作山势/谷地辅助。`)
+    // 自动山脊仰角剖面：与截图里“峰位、左右肩相对高度、层叠次序”做正向预测比较。
+    const centerIdx = mid * n + mid
+    const eyeM = Number.isFinite(p.eyeHeightM) ? p.eyeHeightM : 0
+    const eyeAltitude = values[centerIdx] + eyeM
+    const sectorNames = ['北 N', '东北 NE', '东 E', '东南 SE', '南 S', '西南 SW', '西 W', '西北 NW']
+    const sectors = sectorNames.map(() => ({ value: null }))
+    const angles = []
+    for (let row = 0; row < n; row++) {
+      for (let col = 0; col < n; col++) {
+        const index = row * n + col
+        if (index === centerIdx) continue
+        const north = pts[index].north - pts[centerIdx].north
+        const east = pts[index].east - pts[centerIdx].east
+        const distance = Math.hypot(north, east)
+        if (distance < 0.5) continue
+        const azimuth = (Math.atan2(east, north) * 180 / Math.PI + 360) % 360
+        const elevation = Math.atan2(values[index] - eyeAltitude, distance) * 180 / Math.PI
+        const item = {
+          azimuth, elevation, distance, relativeHeight: Math.round((values[index] - eyeAltitude) * 10) / 10,
+          altitude: values[index], sector: Math.round(azimuth / 45) % 8,
+        }
+        angles.push(item)
+        const slot = sectors[item.sector]
+        if (!slot.value || item.elevation > slot.value.elevation) slot.value = item
+      }
+    }
+    const nice = v => `${v >= 0 ? '+' : ''}${v.toFixed(1)}°`
+    lines.push(`山脊仰角轮廓预测（自动由同一高程格网计算；视点取中心地面${eyeM ? ` + eyeHeightM ${eyeM} m` : '（eyeHeightM=0，即眼高忽略；在高楼/山坡上应设 eyeHeightM）'}，地球曲率未单独修正；只覆盖这个网格的采样点）：`)
+    lines.push(`- 八方位各自最大仰角：${sectors.map((slot, i) => slot.value ? `${sectorNames[i]} ${nice(slot.value.elevation)}（方位 ${Math.round(slot.value.azimuth)}°、距 ${Math.round(slot.value.distance)} m、高程 ${slot.value.altitude} m）` : `${sectorNames[i]} 无采样点`).join('；')}`)
+    const highest = [...angles].sort((a, b) => b.elevation - a.elevation).slice(0, Math.min(8, angles.length))
+    if (highest.length) {
+      lines.push(`- 仰角最高采样点：${highest.map((it, i) => `${i + 1}) 方位 ${Math.round(it.azimuth)}° / 仰角 ${nice(it.elevation)} / 距 ${Math.round(it.distance)} m / 相对视点 ${it.relativeHeight >= 0 ? '+' : ''}${it.relativeHeight} m`).join('；')}`)
+      if (highest[0].elevation <= 0) lines.push('- 当前网格没有高于视点的高地；这不等于平原，可能是半径太小、视点本来就高或山在更远处，增大 radiusM/steps 再看。')
+    }
+    lines.push('- 用法：把截图中的峰位和左右肩换算为相对镜头的方位/仰角比例，与上面预测比较；先只信相对峰位与仰角排序，不把单个低分格点、绝对海拔或“有山”当匹配，更不能当建筑高度或测绘坐标。')
   }
   if (channel) lines.push(channel)
   lines.push(sourceLine)
@@ -205,6 +257,13 @@ async function saveImage(prefix, buffer, contentType) {
   const file = path.join(dir, `${prefix}-${Date.now()}-${++artifactSeq}.${ext}`)
   await writeFile(file, buffer)
   return file
+}
+
+/** 保存原图后立刻生成自动裁切放大细节；本地预处理失败只降级为警告，不影响取图。 */
+async function saveImageWithViews(prefix, buffer, contentType) {
+  const file = await saveImage(prefix, buffer, contentType)
+  const views = await autoInspectImage(file, { prefix: `${path.basename(file, path.extname(file)).slice(0, 58)}-detail`, target: 1024 })
+  return { file, views }
 }
 
 /** 调外部数据前先预占一次配额；拒绝时原样返回闸门说明，不发请求。 */
@@ -367,10 +426,12 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     }
   }
 
-  const roads = schema('tuxun_roads', '查询坐标周围的路网并用道路方向做几何匹配：取 Overpass 的 OSM 道路几何，返回路名、编号（ref）、等级、路面、限速、单双行、桥隧，以及每条道路最近路段的轴线走向（0–359° 正北顺时针、无向轴线，如 105°/285° 是同一条直线）与到该最近路段的距离。把截图中主路/岔路相对指南针和相机朝向的方位换算成正北角，再与候选点的道路轴线、岔口夹角、路面和桥对比，只有方位/拓扑/属性同时相符才算支持；不要只因为附近有路就记为匹配。返回最近16条按距离排序，不代表全城。内部自动登记 1 次 road 配额，直接调用即可。半径默认 300 米，最大 2000 米。', {
+  const roads = schema('tuxun_roads', '查询坐标周围的路网并用道路方向做几何匹配：取 Overpass 的 OSM 道路几何，返回路名、编号（ref）、等级、路面、限速、单双行、桥隧，以及每条道路最近路段的轴线走向（0–359° 正北顺时针、无向轴线，如 105°/285° 是同一条直线）、最近点相对中心方位与距离。把截图中主路/岔路相对指南针和相机朝向的方位换算成正北角，写进 observedAxes（逗号分隔的无向轴线，如 "35,105"）；工具会与附近路轴自动算匹配数、平均偏差和每项最近轴。只有方位/拓扑/左右/路面/桥同时相符才算支持，匹配分只量轴对齐，不证明拓扑，不要只因为附近有路就记为匹配。返回最近16条按距离排序，不代表全城。内部自动登记 1 次 road 配额，直接调用即可。半径默认 300 米，最大 2000 米。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     radiusM: { type: 'number', description: '查询半径（米），20–2000，默认 300' },
     limit: { type: 'number', description: '最多读取多少条 OSM 道路元素，5–100，默认 35' },
+    observedAxes: { type: 'string', description: '可选：从截图换算成正北后的道路无向轴线角度，逗号分隔（如 "35,105"）；用于自动比较候选路轴' },
+    toleranceDeg: { type: 'number', description: '可选：轴对齐容差（度），2–45，默认 12' },
   }, ['latitude', 'longitude'])
 
   roads.execute = async (args = {}) => {
@@ -379,7 +440,9 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
       const { latitude, longitude } = coordinateArgs(args)
       const radiusM = intArg(args, 'radiusM', { fallback: 300, min: 20, max: 2000 })
       const limit = intArg(args, 'limit', { fallback: 35, min: 5, max: 100 })
-      p = { latitude, longitude, radiusM, limit }
+      const observedAxes = parseObservedAxes(args.observedAxes)
+      const toleranceDeg = numberArg(args, 'toleranceDeg', { fallback: 12, min: 2, max: 45 })
+      p = { latitude, longitude, radiusM, limit, observedAxes, toleranceDeg }
     } catch (err) {
       if (err instanceof GeoError) return decorate(`无法执行：${err.message}`)
       throw err
@@ -406,7 +469,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
           const distance = near
             ? Math.round(near.distance)
             : (Number.isFinite(lat) && Number.isFinite(lon) ? Math.round(haversineMeters(p.latitude, p.longitude, lat, lon)) : null)
-          return { id: el.id, lat, lon, distance, bearing: near ? near.bearing : null, tags }
+          return { id: el.id, lat, lon, distance, bearing: near ? near.bearing : null, entry: near ? near.entry : null, tags }
         }).filter(row => row.tags.highway)
         const count = new Map()
         const names = new Set()
@@ -435,18 +498,47 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
           const axis = row.bearing != null
             ? `；最近路段走向 ${Math.round(row.bearing)}°/${(Math.round(row.bearing) + 180) % 360}°（轴线，正北顺时针）；最近点距 ${row.distance} m`
             : (row.distance != null ? `；中心距 ${row.distance} m（未拿到几何方向）` : '')
-          lines.push(`${i + 1}. ${t.name ?? '（无路名）'}${t.ref ? ` [${t.ref}]` : ''} — ${t.highway}${axis}${facts ? `；${facts}` : ''}`)
+          const entry = row.entry != null ? `；最近点在中心方位 ${Math.round(row.entry)}°` : ''
+          lines.push(`${i + 1}. ${t.name ?? '（无路名）'}${t.ref ? ` [${t.ref}]` : ''} — ${t.highway}${axis}${entry}${facts ? `；${facts}` : ''}`)
         })
+        if (p.observedAxes.length) {
+          const axisRows = sorted.filter(row => row.bearing != null)
+            .map(row => ({ row, axis: ((Math.round(row.bearing) % 180) + 180) % 180 }))
+          if (axisRows.length) {
+            const comparison = p.observedAxes.map(obs => {
+              let best = null
+              for (const item of axisRows) {
+                const diff = Math.abs(obs - item.axis)
+                const delta = Math.min(diff, 180 - diff)
+                if (!best || delta < best.delta) best = { delta, axis: item.axis, row: item.row }
+              }
+              return { obs, delta: best.delta, axis: best.axis, row: best.row }
+            })
+            const matched = comparison.filter(item => item.delta <= p.toleranceDeg)
+            const meanDelta = comparison.reduce((sum, item) => sum + item.delta, 0) / comparison.length
+            const score = Math.round(100 * matched.length / comparison.length)
+            lines.push(`路网几何匹配（仅轴对齐）：观测无向轴线 ${p.observedAxes.map(v => `${Math.round(v)}°`).join('、')}；容差 ±${p.toleranceDeg}°；在最近 ${sorted.length} 条有走向道路中匹配 ${matched.length}/${comparison.length} → 轴对齐分 ${score}/100；平均最小轴向偏差 ${meanDelta.toFixed(1)}°。`)
+            comparison.forEach((item, i) => {
+              const verdict = item.delta <= p.toleranceDeg ? '匹配' : '未匹配'
+              const t = item.row.tags
+              lines.push(`- 观测 ${Math.round(item.obs)}° → 最近候选路轴 ${Math.round(item.axis)}°（偏差 ${item.delta.toFixed(1)}°，${verdict}）${t.name ? `：${t.name}` : ''}${t.ref ? ` [${t.ref}]` : ''}；距 ${item.row.distance} m`)
+            })
+            lines.push('匹配分只看附近道路轴线是否存在相近方向，不含左右/岔口夹角/单行/路面/距离；分数高也只能算弱支持，分数低要给出道路未录全、截图方向读错或候选排除的解释，不能机械按分数定案。')
+          } else {
+            lines.push(`路网几何匹配未计算：观测无向轴线 ${p.observedAxes.map(v => `${Math.round(v)}°`).join('、')}，但返回道路没有可用几何走向。`)
+          }
+        }
         lines.push(`来源：Overpass API / ${ATTR_SOURCE}。只列最近子集；路名拼写、编号可直接用来做引擎搜索，但众包地图可能缺路或滞后。`)
         return lines.join('\n')
       },
     })
   }
 
-  const terrain = schema('tuxun_terrain', '查询坐标周围的局地高程（地形）。一次请求取中心及周边 N×N 均匀网格的近似海拔；输出高程矩阵（每行从北到南、每行内从西到东）、高差、极值位置和中心近似坡度/坡向。用法：图里有山/山脊时，先从截图读山峰相对镜头方位、峰数、左右肩高度比例与山形（尖脊/圆丘/台地/层叠），对候选中心取网格；自己把每格换算为相对中心的方位角 atan2(东移, 北移) 和水平距离，再用仰角 atan2(该格高程−中心视高, 距离) 取各方位最大仰角，形成山脊仰角轮廓再与截图比较。用于核对山势/谷地/地形宏观轮廓，不是拿平均海拔或“有山”当匹配；不能测建筑高度、当测绘或单独定坐标。步长 N=3（默认，建议山势用 5–7）；半径默认 800 m，最大 50000 m。上坡方向是局部坡度朝上方位，不等于山脊或视线方位。自动通道：配置了 OpenTopography API Key 且半径 ≤10000m 时优先用 OpenTopography COP30（Copernicus GLO-30 30 米 DSM，AAIGrid），失败或配额未放行自动回退 Open-Meteo 90 米免 Key；未填 Key 或更大范围直接用免 Key。内部按实际通道自动登记 1 次 terrain_key 或 terrain 配额，模型直接调用即可。', {
+  const terrain = schema('tuxun_terrain', '查询坐标周围的局地高程（地形）。一次请求取中心及周边 N×N 均匀网格的近似海拔；输出高程矩阵（每行从北到南、每行内从西到东）、高差、极值位置、中心近似坡度/坡向，并自动给出八方位最大仰角与最高仰角采样点（山脊轮廓预测）。用法：图里有山/山脊时，先从截图读山峰相对镜头方位、峰数、左右肩高度比例与山形（尖脊/圆丘/台地/层叠），对候选中心取网格，直接把工具自动算出的方位仰角队列与截图比较；自己知道镜头爬升/视点高度时用 eyeHeightM。用于核对山势/谷地/地形宏观轮廓，不是拿平均海拔或“有山”当匹配；不能测建筑高度、当测绘或单独定坐标。步长 N=3（默认，建议山势用 5–7）；半径默认 800 m，最大 50000 m。上坡方向是局部坡度朝上方位，不等于山脊或视线方位。自动通道：配置了 OpenTopography API Key 且半径 ≤10000m 时优先用 OpenTopography COP30（Copernicus GLO-30 30 米 DSM，AAIGrid），失败或配额未放行自动回退 Open-Meteo 90 米免 Key；未填 Key 或更大范围直接用免 Key。内部按实际通道自动登记 1 次 terrain_key 或 terrain 配额，模型直接调用即可。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     radiusM: { type: 'number', description: '采样半幅（米），100–50000，默认 800' },
     steps: { type: 'number', description: '每边点数 1–7，默认 3（3×3=9 点；7×7=49 点）' },
+    eyeHeightM: { type: 'number', description: '可选：相机/视点高出中心地面多少米，0–500，默认 0（不知道就不要假设很高）' },
   }, ['latitude', 'longitude'])
 
   terrain.execute = async (args = {}) => {
@@ -455,7 +547,8 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
       const { latitude, longitude } = coordinateArgs(args)
       const radiusM = intArg(args, 'radiusM', { fallback: 800, min: 100, max: 50000 })
       const steps = intArg(args, 'steps', { fallback: 3, min: 1, max: 7 })
-      p = { latitude, longitude, radiusM, steps }
+      const eyeHeightM = numberArg(args, 'eyeHeightM', { fallback: 0, min: 0, max: 500 })
+      p = { latitude, longitude, radiusM, steps, eyeHeightM }
     } catch (err) {
       if (err instanceof GeoError) return decorate(`无法执行：${err.message}`)
       throw err
@@ -557,12 +650,13 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
       const short = buf.toString('utf8').replace(/\s+/g, ' ').slice(0, 160)
       throw new GeoError(`Esri 卫星影像接口 HTTP ${response.status}（${contentType || '无内容类型'}）${short ? `：${short}` : ''}`)
     }
-    const file = await saveImage('satellite', buf, contentType)
+    const { file, views } = await saveImageWithViews('satellite', buf, contentType)
     return [
       `卫星影像已保存：${file}`,
       `中心：${round(p.latitude, 6)}, ${round(p.longitude, 6)}；覆盖约 ${p.spanM} m × ${p.spanM} m；像素 ${p.size}×${p.size}；${Math.round(buf.length / 1024)} KB。`,
       '通道：Esri World Imagery（免 Key 备选）。',
-      '下一步：立刻调用可用的 read_image（或 read）工具读取这个绝对路径，看完再记证据；不要仅凭坐标或想象图内内容下结论。',
+      '下一步：先看原图，再用 read_image 读取下面与疑点对应的自动裁片，看完再记证据。',
+      formatAutoViewNotice(views),
       '来源：Esri World Imagery（Esri、Maxar、Earthstar Geographics 等）；真彩色影像随地区清晰度和拍摄日期不同。此图仅用于定位核对，是否可再分发请自行核对 Esri 署名与使用条款。',
     ].join('\n')
   }
@@ -586,13 +680,14 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
       const hint = response.status === 403 ? '（Key 无效或无权限）' : response.status === 429 ? '（Key 额度/频率已用尽）' : ''
       throw new GeoError(`TomTom Satellite HTTP ${response.status}${hint}${short ? `：${short}` : ''}`)
     }
-    const file = await saveImage('tomtom-sat', buf, contentType)
+    const { file, views } = await saveImageWithViews('tomtom-sat', buf, contentType)
     const tileSpanM = 156543.03392 * cosLat * 256 / n
     return [
       `卫星影像已保存：${file}`,
       `中心：${round(p.latitude, 6)}, ${round(p.longitude, 6)}；主源瓦片 ${z}/${x}/${y} 为 256×256 px，瓦片中心对应覆盖约 ${Math.round(tileSpanM)} m × ${Math.round(tileSpanM / cosLat)} m；图像含中心点附近区域。请求的 spanM=${p.spanM}、size=${p.size} 仅用于估算主源缩放（瓦片为 256px，不能任意裁切放大）。`,
       '通道：TomTom Orbis Satellite（Key 主源，Key 仅在服务器请求头中）。',
-      '下一步：立刻调用可用的 read_image（或 read）工具读取这个绝对路径；不要仅凭坐标猜测图内内容。',
+      '下一步：先看原图，再用 read_image 读取下面与疑点对应的自动裁片；不要仅凭坐标猜测图内内容。',
+      formatAutoViewNotice(views),
       'TomTom 影像版权/使用范围以你的 TomTom 账号条款为准；此图仅用于本次定位核对，不要再分发。',
     ].join('\n')
   }
@@ -706,9 +801,10 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
                   failures.push(`${sourceKey} HTTP ${response.status}${ct ? ` ${ct}` : ''}`)
                   continue
                 }
-                const file = await saveImage('kartaview', buf, ct)
+                const { file, views } = await saveImageWithViews('kartaview', buf, ct)
                 lines.push(`图片已保存：${file}（${Math.round(buf.length / 1024)} KB，来自 ${sourceKey}）`)
-                lines.push('下一步：立刻用可用的 read_image（或 read）工具读取这个绝对路径查看；图像来自众包，车牌/人脸可能模糊，不要假装看清。')
+                lines.push('下一步：先看原图，再用 read_image 读取下面与疑点对应的自动裁片（放大裁片仍可能糊，不要假装看清）。')
+                lines.push(formatAutoViewNotice(views), '图像来自众包，车牌/人脸可能模糊；KartaView 只是公开免 Key 的保底，不等于全球覆盖。')
                 saved = true
                 break
               } catch (err) {
@@ -753,9 +849,10 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
       if (!p.download) {
         lines.push('download=false：服务可达且返回了全景图片，但本次未保存/未交付图像；需要看图请 download=true 重试。')
       } else {
-        const file = await saveImage('baidu-panorama', buf, ct)
+        const { file, views } = await saveImageWithViews('baidu-panorama', buf, ct)
         lines.push(`图片已保存：${file}（${Math.round(buf.length / 1024)} KB，1024×640，heading 0°、fov 110°；仅中心视角，没有选片/旋转参数）`)
-        lines.push('下一步：立刻用可用的 read_image（或 read）工具读取这个绝对路径查看；注意百度的街景车、文字水印及覆盖边界。')
+        lines.push('下一步：先看原图，再用 read_image 读取下面与疑点对应的自动裁片；注意百度的街景车、文字水印及覆盖边界。')
+        lines.push(formatAutoViewNotice(views))
       }
       lines.push('来源：百度全景静态图 API；仅覆盖中国区，非全球。Key 只在服务器请求中使用；额度以百度控制台为准。')
       return lines.join('\n')
@@ -777,7 +874,19 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     })
   }
 
-  return [geocode, roads, terrain, satellite, streetview]
+  const imageView = schema('tuxun_image_view', '对用户发来的街景截图或工具刚取回的原图做本地裁切放大（不上传、不联网）。region=auto 生成四角重叠裁片和中心放大；也可指定 center/topleft/topright/bottomleft/bottomright、custom+x0..y1（0–1 比例）或已有裁片区域；enhance=true 只对裁片做灰度增强，适合辨字，不用于判断颜色。目标边长 target 默认 1024，最大 2048；放大只提升像素可读性，不创造细节。返回新图片绝对路径，随后必须用可用图像读取工具逐张看。所有取图工具也会自动生成同样的裁片，只有用户手发截图、裁片不够或要重裁时再调用本工具。', {
+    path: { type: 'string', description: '本地图片绝对路径（用户上传或已有原图/裁片）' },
+    region: { type: 'string', description: 'auto（默认）/center/topleft/topright/bottomleft/bottomright/custom', enum: ['auto', 'center', 'topleft', 'topright', 'bottomleft', 'bottomright', 'custom'] },
+    x0: { type: 'number', description: 'custom: 左边界比例 0–1' },
+    y0: { type: 'number', description: 'custom: 上边界比例 0–1' },
+    x1: { type: 'number', description: 'custom: 右边界比例 0–1（x0<x1）' },
+    y1: { type: 'number', description: 'custom: 下边界比例 0–1（y0<y1）' },
+    target: { type: 'number', description: '输出长边像素目标，256–2048，默认 1024' },
+    enhance: { type: 'boolean', description: '是否对裁片做灰度自动对比度+轻锐化（只用于辨字/轮廓）' },
+  }, ['path'])
+  imageView.execute = async (args = {}) => decorate(await inspectImageView(args))
+
+  return [geocode, roads, terrain, satellite, streetview, imageView]
 }
 
-export const GEO_TOOL_NAMES = ['tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview']
+export const GEO_TOOL_NAMES = ['tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview', 'tuxun_image_view']

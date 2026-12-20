@@ -1,7 +1,7 @@
 {
     "name":  "dsh-tuxun-knowledge",
-    "version":  "0.15.0",
-    "description":  "图寻模式：多模式检索的《图寻文档》知识库、实时地理数据工具（地名/路网方向/地形/卫星/街景，免 Key 可用并可配服务 Key 优先）、百度识图反向图片搜索、证据账本（含候选坐标/把握度）、配额/时间预算闸门、侧栏参数面板与候选地点地图、带实战方法提示的街景定位 Agent 预设",
+    "version":  "0.16.0",
+    "description":  "图寻模式：多模式检索的《图寻文档》知识库、实时地理数据工具（地名/路网方向与轴匹配/地形山脊仰角/卫星/街景，免 Key 可用并可配服务 Key 优先）、自动裁切放大读图、百度识图反向图片搜索、证据账本（含候选坐标/把握度）、配额/时间预算闸门、侧栏参数面板与候选地点地图、带实战方法提示的街景定位 Agent 预设",
     "type":  "module",
     "main":  "./src/index.js",
     "exports":  {
@@ -22,6 +22,7 @@
                   "cordis.patch.yml",
                   "README.md",
                   "scripts/map-selftest.mjs"
+                  ,"scripts/image_views.py"
               ],
     "dsh":  {
                 "bundle":  {

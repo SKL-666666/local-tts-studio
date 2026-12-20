@@ -1,6 +1,6 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.15.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.16.0`。它提供：
 
 1. **「图寻模式」Agent 预设**：只做街景定位分析的提示词，不写代码、不跑工程任务；先观察、先大后小、查知识库、记录证据、诚实表达把握度。
 2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
@@ -9,11 +9,18 @@
 5. **`/tuxun` 内置速查指令**：交互式 DSH/触手界面的斜杠命令菜单里直接查本地知识库、读某篇原文、看目录或状态；不经过模型、不花 token。完整街景分析仍走「图寻模式」。
 6. **左侧栏「图寻参数」快捷面板**：全局左侧栏直接点开，不必进插件页找配置；可调每日图片数、单图/每日时间预算、提醒阈值、到点闸门、各服务启停与每日上限、每图比例、时区和备注；刷新查看今日用量、当前图片配额与时间预算，保存即原子写回本地策略文件。主按钮使用 DSH 官方主题前景/填充 token，暗色主题不再白底白字。
 7. **真实外部地理数据工具（0.6.0 新增，0.9.0 增强）**：模型可直接调用 `tuxun_geocode`（地名↔坐标/行政区）、`tuxun_roads`（Overpass 路网；0.9.0 起同时返回每条路最近路段的轴线走向 0–359°/正北顺时针及最近点距离，用于与截图路口几何匹配）、`tuxun_terrain`（高程网格/坡度；可从矩阵自算山脊仰角轮廓）、`tuxun_satellite`（卫星影像裁片存本地图路径）、`tuxun_streetview`（KartaView 众包街景照片）；工具内部联网前自动登记配额，卫星/街景下载后用图像读取工具看图。不填 Key 即可用；另新增 **`tuxun_reverse_image`（0.10.0）**：对本地裁剪图做百度识图反查，返回识别出的实体/主题、相同或近同图源标题+链接、相似图片所在页面；自动预占 `reverse_image` 配额。它用本机无头 Chrome/Edge 现场生成百度 ACS 令牌后直接上传图片，不通过浏览器上传；Mapillary（需 token）仍未接入。图搜结果只是线索（可能被搬运、广告或错配），必须先写清假设再用于查证。
+   - **0.16.0 自动裁切放大与主动几何**：新增本地工具 `tuxun_image_view`（`region=auto` 自动给四角重叠裁片+中心放大；可指定区域/比例重裁、enhance 只用于辨字）。`tuxun_satellite`、`tuxun_streetview` 保存原图后自动生成同款裁片并在返回中列出路径；用本机 Python+Pillow，不上传不联网，处理失败只显示「自动裁切放大不可用」不影响原图。路网工具可传 `observedAxes` 自动比较无向路轴匹配分；地形工具自动输出八方位最大仰角/最高采样点，并可传 `eyeHeightM`。提示词要求把这种正向预测提前写出来，并与反方预测/实测结果核对。
    - **0.9.0 工具实战方法**：系统提示词和工具说明写清四类数据的用法与判定标准——路网把截图路口走向/岔路拓扑与工具返回轴线比较；卫星用于核对城镇形态、桥/河、建筑与院落布局（必须先读图）；地形用于把高程矩阵按相对中心方位与距离换算为仰角轮廓；街景只在前几步把候选缩到具体路口/街段后作最终确认。强调先写可证伪预测、再查询、写回账本；禁止拿几个候选城镇各跑一遍后把“有路/有山/查询成功”当成定位证据。
 8. **服务 Key 自动通道（0.8.0 更新）**：左侧「图寻参数」里可填写百度全景 AK、KartaView Access Token、TomTom API Key、OpenTopography API Key，每个输入框下方都有官方获取链接。不填任何 Key 时照旧自动走免 Key 通道。填了 Key 就直接优先用 Key 主源（百度全景限中国大陆坐标优先，KartaView Token 全球优先，TomTom 卫星优先，OpenTopography COP30 30 米地形优先，地形主源半径限 ≤10 km）；Key 通道本地配额闸门未放行或请求失败时，自动回退对应免 Key 通道并在结果中说明。Key 只存本机 `data/provider-keys.json`（已忽略 Git，权限 0600，GET 不回传明文），也支持环境变量 `DSH_TUXUN_BAIDU_AK`、`DSH_TUXUN_KARTAVIEW_TOKEN`、`DSH_TUXUN_TOMTOM_KEY`、`DSH_TUXUN_OPEN_TOPO_KEY`（环境变量优先）。**路网 Key 主源仍未接入**；`tuxun_roads` 目前只有 Overpass 免 Key 通道。**Esri World Imagery 已接入**（`tuxun_satellite` 免 Key 备选）；**OpenTopography 已接入 Key 主源**；**Copernicus GLO-30 Public（AWS S3 COG）尚未接入**，当前只通过 OpenTopography 的 COP30 或 Open-Meteo 间接使用 Copernicus DEM 数据。
 
 > 目录：`streetview-geolocation-dsh-plugin`（街景地理定位 DSH 插件版）  
 > 姊妹项目：`../streetview-geolocation-model`（街景地理定位 Model 版）
+
+## 自动裁切放大与主动几何（0.16.0）
+
+- **先取图，自动裁**：取图工具把原图写入 `dsh-tuxun-artifacts`（可用 `DSH_TUXUN_ARTIFACT_DIR` 覆盖），随后调用本机 `scripts/image_views.py` 生成 5 个细节块：左上/右上/左下/右下（各覆盖 55% 边长，中心区重叠）+ 中心（50%），按 `target=1024` 等比放大，返回绝对路径；对用户手发截图则用 `tuxun_image_view`。
+- **要能把它读出来**：需要 Python 3 + Pillow，默认依次尝试 `DSH_TUXUN_PYTHON`、`python`、`python3`、`py`；`DSH_TUXUN_DISABLE_AUTO_VIEWS=1` 可关闭自动处理。裁片不会创造细节，模型必须先用可用 `read_image` 真正看完原图和裁片再下结论。
+- **主动几何，不是看见就信**：`tuxun_roads observedAxes="35,105"` 可与附近路轴自动对齐，输出每条观测轴线匹配/未匹配、最近轴偏差、平均偏差与轴对齐分；分数只反映轴对齐，不含左右/岔口夹角/单行/铺装/距离。`tuxun_terrain` 除高程矩阵外，自动算八个方位的最大仰角及其方位/距离/相对高度，以及最高采样点列表；可给 `eyeHeightM` 表示相机或视点高出中心地面的米数。峰位/山肩顺序、路轴等与截图相反时应降低候选权重或淘汰，不能只看分数定案。
 
 ## 图寻地点图（0.15.0）
 
@@ -25,7 +32,7 @@
 
 - 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后完全重启 DSH 桌面端，新建会话并选「图寻模式」让 0.9.x 的实战方法提示与路网走向输出生效；旧进程不会热加载。设置页若提示“当前 DSH 主进程还没有加载带 Key 的设置接口”，就是旧进程未退出。**
 - 插件只声明预设，不向其他模式全局注入工具；工具只在「图寻模式」的 Agent 组合里出现。参数面板是独立的根级 UI 行 `tool-tuxun-ui`（`config.uiOnly: true`），只注册同源配置路由，不注册工具或命令；预设内的同名插件行才注册工具和 `/tuxun`。
-- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、11 个工具与 `/tuxun` 命令的注册和调用、证据账本（0.14.0 含 kind 必选、fact 须有 observation 和 legibility、document 须有 source、仅推断支撑时 close 被拒并保留计时、snippet 摘要触发封案闸门、改 document 后放行、partial 不能排他/单独锁案、guess 不能当事实挂票、升级为 clear 后放行；`add_measurement` 缺字段报错、登记与展示；`add_counter_check` 非法 result 报错、survived 展示；缺计量/缺 survived 会提醒并阻止高置信封案；refuted 仍 supported 被结构性闸门拒绝；覆盖先验/分类计数显示）、配额闸门和落盘文件；参数校验/原子保存/配置 GET、POST、拒绝非法值与 405 的临时路由自检；时间预算提醒、单图/每日到点拒绝、关闭闸门仅提醒、服务停用拒绝和 `finish_image` 收尾；以及用 mock fetch 验证五个数据工具的 URL/参数、解析、卫星/街景本地存图、自动预占配额、非法参数不扣配额、停用服务不预留；反图搜用 mock 上传/结果页/相似接口验证解析、本地存图前校验、自动预占及配额未放行时不取令牌。`client.js` 另用 `node --check` 校验语法，未在测试中渲染 React。
+- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、12 个工具与 `/tuxun` 命令的注册和调用、证据账本（0.14.0 含 kind 必选、fact 须有 observation 和 legibility、document 须有 source、仅推断支撑时 close 被拒并保留计时、snippet 摘要触发封案闸门、改 document 后放行、partial 不能排他/单独锁案、guess 不能当事实挂票、升级为 clear 后放行；`add_measurement` 缺字段报错、登记与展示；`add_counter_check` 非法 result 报错、survived 展示；缺计量/缺 survived 会提醒并阻止高置信封案；refuted 仍 supported 被结构性闸门拒绝；覆盖先验/分类计数显示）、配额闸门和落盘文件；参数校验/原子保存/配置 GET、POST、拒绝非法值与 405 的临时路由自检；时间预算提醒、单图/每日到点拒绝、关闭闸门仅提醒、服务停用拒绝和 `finish_image` 收尾；以及用 mock fetch 验证五个数据工具的 URL/参数、解析、卫星/街景本地存图、自动预占配额、非法参数不扣配额、停用服务不预留；反图搜用 mock 上传/结果页/相似接口验证解析、本地存图前校验、自动预占及配额未放行时不取令牌。`client.js` 另用 `node --check` 校验语法，未在测试中渲染 React。
 - 尚未在当前已运行的桌面端做侧栏点击、保存后下一轮生效或新按钮配色的端到端验收（需要重启 DSH 并刷新客户端，见「已知边界」）。
 
 ## 怎么用
@@ -77,10 +84,11 @@
 | `tuxun_ledger` | 证据账本：`open` / `add_hypothesis` / `add_evidence` / `update_evidence` / `update_hypothesis` / `add_next_check` / `add_measurement` / `add_counter_check` / `status` / `export` / `close`；`status` 显示证据硬度、计量与反证审计及封案闸门 | `action` 必填；`add_evidence` 必须带 `kind`（fact/document/inference/snippet/impression/absence）及可靠度/尺度/适用条件；`add_measurement` 需 `name/reference/measured/conclusion`；`add_counter_check` 需 `hypothesis/prediction/test/result`；`coverage` 标候选覆盖先验；`close` 可用 `acknowledgeWeak=true` 确认低置信封案 |
 | `tuxun_quota` | 配额与时间闸门：`status` 看额度/时间；`start_image` 新图片任务（结束上一张计时）；`acquire` 预占（服务停用或开启闸门时时间到点会拒）；`approve` 登记用户同意后的超额；`finish_image` 提前结束计时 | `action` 必填；`service`、`units`、`purpose`/`note` |
 | `tuxun_geocode` | 地名↔坐标/行政区；内部自动扣 1 次 `geocode` 配额 | `action`: `search` 用 `query`/`count`/`language`；`reverse` 用 `latitude`/`longitude` |
-| `tuxun_roads` | Overpass 查询坐标周围 OSM 道路；输出路名、ref 编号、等级、路面、限速、单行、桥隧及中心距；自动扣 `road` 配额 | `latitude`、`longitude` 必填；`radiusM` 20–2000 默认 300；`limit` 5–100 默认 35 |
-| `tuxun_terrain` | 有 OpenTopography Key 且半径 ≤10000m 时优先 COP30（30m）Key 主源，失败回退 Open-Meteo 90m；输出高程矩阵、高差、极值位置、近似坡度坡向；自动扣 `terrain_key` 或 `terrain` 配额 | `latitude`、`longitude` 必填；`radiusM` 100–50000 默认 800；`steps` 1–7 默认 3 |
-| `tuxun_satellite` | Esri World Imagery 按坐标截取卫星/航空 PNG 存到临时目录并返回绝对路径；自动扣 `satellite` 配额；之后必须读图 | `latitude`、`longitude` 必填；`spanM` 100–5000 默认 700；`size` 256–2048 默认 1024 |
-| `tuxun_streetview` | KartaView 全球众包街景照片列表；按距离排序，默认挑非 BLURRED 的一张下载到本地并返回路径；自动扣 `streetview` 配额；之后必须读图 | `latitude`、`longitude` 必填；`zoomLevel` 12–18 默认 16；`limit` 1–8 默认 5；`download` 默认 true；`pick` 可选 0 起下标 |
+| `tuxun_roads` | Overpass 查询坐标周围 OSM 道路；输出路名、ref、等级、路面、限速、单行、桥隧、最近路段轴向与最近点相对中心方位；`observedAxes` 自动算轴对齐匹配分；自动扣 `road` 配额 | `latitude`、`longitude` 必填；`radiusM` 20–2000 默认 300；`limit` 5–100 默认 35；`observedAxes` 如 `35,105`；`toleranceDeg` 2–45 默认 12 |
+| `tuxun_terrain` | 有 OpenTopography Key 且半径 ≤10000m 时优先 COP30（30m）Key 主源，失败回退 Open-Meteo 90m；输出高程矩阵、高差、极值位置、坡度坡向，并自动算八方位最大仰角/最高采样点；自动扣 `terrain_key` 或 `terrain` 配额 | `latitude`、`longitude` 必填；`radiusM` 100–50000 默认 800；`steps` 1–7 默认 3；`eyeHeightM` 0–500 默认 0 |
+| `tuxun_satellite` | 有 TomTom Key 时优先 Orbis Satellite 单瓦片，额度未放行或失败自动回退 Esri World Imagery；存原图并自动生成 5 张细节裁片路径；自动扣 `satellite_key` 或 `satellite` 配额；之后必须读图 | `latitude`、`longitude` 必填；`spanM` 100–5000 默认 700；`size` 256–2048 默认 1024 |
+| `tuxun_streetview` | 中国区坐标且配百度 Key 时优先百度全景；否则 KartaView Key 主源→KartaView 公开接口免 Key 保底；存原图并自动生成 5 张细节裁片路径；自动扣对应配额；之后必须读图 | `latitude`、`longitude` 必填；`zoomLevel` 12–18 默认 16；`limit` 1–8 默认 5；`download` 默认 true；`pick` 可选 0 起下标 |
+| `tuxun_image_view` | 本地裁切放大用户截图/已有图，不上传、不联网、不扣外部配额；auto 生成 5 张细节块，可选区重裁、enhance 辨字；需要本机 Python+Pillow，失败只给警告 | `path` 必填；`region` auto/center/topleft/topright/bottomleft/bottomright/custom；`target` 256–2048 默认 1024；`enhance`；custom 加 `x0,y0,x1,y1` |
 | `tuxun_reverse_image` | 百度识图反向图片搜索：上传本地裁剪图，返回识别实体、相同/近同图源标题+链接、相似图片所在页面；自动扣 `reverse_image` 配额；仅作线索 | `imagePath` 必填（本地 JPG/PNG/WebP/GIF/BMP，≤5 MB）；`maxResults` 1–15 默认 8 |
 
 查询建议短而具体：`马来西亚 车牌`、`日本 电线杆`、`Gen 4`、`路桩`。也支持自然描述，如 `棱状电线杆`（会扩展为凹槽/条纹/棱柱/螺纹等同义说法再检索）。  
