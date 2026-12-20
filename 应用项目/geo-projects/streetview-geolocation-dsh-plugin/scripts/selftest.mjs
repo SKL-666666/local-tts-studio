@@ -46,6 +46,11 @@ try {
   const clientSource = await readFile(path.join(root, 'client.js'), 'utf8')
   assert.match(clientSource, /label: '图寻设置'/, '左侧栏应保留图寻设置入口')
   assert.match(clientSource, /id: MAP_TAB_ID/, '右侧栏应保留图寻地点图标签页')
+  assert.match(
+    clientSource,
+    /guide:\s*\[\s*\{[\s\S]*?id:\s*'dsh-tuxun-knowledge\.map'[\s\S]*?\}\]/,
+    'sidebarRightTabs.register 的 guide 必须是带 id 的条目数组，否则客户端同步报 entries.map is not a function',
+  )
   assert.doesNotMatch(clientSource, /MAP_PANEL_ID|label: '图寻地图'/, '左侧栏不应再注册独立图寻地图入口')
   assert.doesNotMatch(clientSource, /name: 'sidebar\.panellist',[^\n]*MAP_KIND/, '地图不得注册到左侧栏')
   assert.equal(plugin.name, 'dsh-tuxun-knowledge')

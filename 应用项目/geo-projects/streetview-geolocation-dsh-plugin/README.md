@@ -1,6 +1,6 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.19.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.19.1`。它提供：
 
 1. **「图寻模式」Agent 预设**：街景定位分析提示词；先观察、先大后小、查知识库、记录证据、诚实表达把握度。**不再阉割默认编程工具**：保留 `pwsh`/`bash`、可写完整文件工具、`fs-search`、`jobs`、`agent-instructions` 与时区上下文，可写 Node/Python 脚本做大规模枚举、批量计算与反证；提示词明确要求不要吝惜免费/免 Key 或限制少的额度，在配额预算内积极调用，但不能绕过闸门或刷额度。
 2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
@@ -13,6 +13,7 @@
    - **0.9.0 工具实战方法**：系统提示词和工具说明写清四类数据的用法与判定标准——路网把截图路口走向/岔路拓扑与工具返回轴线比较；卫星用于核对城镇形态、桥/河、建筑与院落布局（必须先读图）；地形用于把高程矩阵按相对中心方位与距离换算为仰角轮廓；街景只在前几步把候选缩到具体路口/街段后作最终确认。强调先写可证伪预测、再查询、写回账本；禁止拿几个候选城镇各跑一遍后把“有路/有山/查询成功”当成定位证据。
 8. **简版参数面板、每题工具调用上限与自定义补充提示词（0.19.0）**：左侧栏「图寻设置」默认只显示常用模式（快速 / 标准 / 深挖 / 长考）、每题时长上限、每题工具调用上限（默认 40 次，1–500）与自定义补充提示词（≤4000 字）；其他配额、服务开关和 Key 收进「高级设置」。每题到点或工具调用到限后，`tools/pre-execute` 会直接拒绝新工具执行（账本与配额查看豁免），模型必须用现有证据收束；自定义补充提示词经 `systemPrompt` 动态段附在末尾，修改保存后下一条模型请求即生效。详见下方「可调参数与每题限制」。
 9. **服务 Key 自动通道（0.8.0 更新）**：左侧「图寻设置」里可填写百度全景 AK、KartaView Access Token、TomTom API Key、OpenTopography API Key，每个输入框下方都有官方获取链接。不填任何 Key 时照旧自动走免 Key 通道。填了 Key 就直接优先用 Key 主源（百度全景限中国大陆坐标优先，KartaView Token 全球优先，TomTom 卫星优先，OpenTopography COP30 30 米地形优先，地形主源半径限 ≤10 km）；Key 通道本地配额闸门未放行或请求失败时，自动回退对应免 Key 通道并在结果中说明。Key 只存本机 `data/provider-keys.json`（已忽略 Git，权限 0600，GET 不回传明文），也支持环境变量 `DSH_TUXUN_BAIDU_AK`、`DSH_TUXUN_KARTAVIEW_TOKEN`、`DSH_TUXUN_TOMTOM_KEY`、`DSH_TUXUN_OPEN_TOPO_KEY`（环境变量优先）。**路网 Key 主源仍未接入**；`tuxun_roads` 目前只有 Overpass 免 Key 通道。**Esri World Imagery 已接入**（`tuxun_satellite` 免 Key 备选）；**OpenTopography 已接入 Key 主源**；**Copernicus GLO-30 Public（AWS S3 COG）尚未接入**，当前只通过 OpenTopography 的 COP30 或 Open-Meteo 间接使用 Copernicus DEM 数据。
+10. **0.19.1 客户端同步修复**：`sidebarRightTabs.register` 的 `guide` 必须是带 `id` 的条目数组；0.18–0.19.0 把单个对象传进去，触发了 `entries.map is not a function`，导致整个浏览器端模块回滚，左侧「图寻设置」和右侧「图寻地点图」入口一起消失。现已改为 `guide: [{ id: 'dsh-tuxun-knowledge.map', ... }]`，并加入离线回归断言；Host 数据与启用状态不受影响。
 
 > 目录：`streetview-geolocation-dsh-plugin`（街景地理定位 DSH 插件版）  
 > 姊妹项目：`../streetview-geolocation-model`（街景地理定位 Model 版）

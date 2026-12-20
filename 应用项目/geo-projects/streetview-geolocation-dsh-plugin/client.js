@@ -1032,11 +1032,14 @@ window.__ModuleLoader__.load({
           id: MAP_TAB_ID,
           kind: MAP_KIND,
           title: () => '图寻地点图',
-          guide: {
+          // sidebarRightTabs.register 接受的是 guide 条目数组（每项必须有 id），
+          // 单个对象会在 new Set(entries.map(...)) 处抛 TypeError。
+          guide: [{
+            id: 'dsh-tuxun-knowledge.map',
             order: 20,
             title: () => '图寻地点图',
             description: () => '把证据账本里的候选地点按坐标打在地图上，随定位更新',
-          },
+          }],
         })
         if (typeof ctx.effect === 'function') ctx.effect(registerTab, 'tuxun-map.tab')
         else registerTab()
