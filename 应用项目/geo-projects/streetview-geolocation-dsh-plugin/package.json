@@ -1,38 +1,41 @@
 {
-  "name": "dsh-tuxun-knowledge",
-  "version": "0.14.0",
-  "description": "图寻模式：多模式检索的《图寻文档》知识库、实时地理数据工具（地名/路网方向/地形/卫星/街景，免 Key 可用并可配服务 Key 优先）、百度识图反向图片搜索、证据账本与配额/时间预算闸门、侧栏参数面板，以及带实战方法提示的街景定位 Agent 预设",
-  "type": "module",
-  "main": "./src/index.js",
-  "exports": {
-    ".": "./src/index.js",
-    "./client": "./client.js",
-    "./package.json": "./package.json",
-    "./cordis.patch.yml": "./cordis.patch.yml"
-  },
-  "files": [
-    "client.js",
-    "src",
-    "data",
-    "scripts/sync-yuque.mjs",
-    "scripts/selftest.mjs",
-    "scripts/key-routing-selftest.mjs",
-    "scripts/geodata-smoke.mjs",
-    "scripts/reverse-image-smoke.mjs",
-    "cordis.patch.yml",
-    "README.md"
-  ],
-  "dsh": {
-    "bundle": {
-      "patch": "./cordis.patch.yml"
-    },
-    "client": {
-      "platform": "web",
-      "inject": []
-    }
-  },
-  "engines": {
-    "dsh": ">=0.2.1-rc.5"
-  },
-  "license": "MIT"
+    "name":  "dsh-tuxun-knowledge",
+    "version":  "0.15.0",
+    "description":  "图寻模式：多模式检索的《图寻文档》知识库、实时地理数据工具（地名/路网方向/地形/卫星/街景，免 Key 可用并可配服务 Key 优先）、百度识图反向图片搜索、证据账本（含候选坐标/把握度）、配额/时间预算闸门、侧栏参数面板与候选地点地图、带实战方法提示的街景定位 Agent 预设",
+    "type":  "module",
+    "main":  "./src/index.js",
+    "exports":  {
+                    ".":  "./src/index.js",
+                    "./client":  "./client.js",
+                    "./package.json":  "./package.json",
+                    "./cordis.patch.yml":  "./cordis.patch.yml"
+                },
+    "files":  [
+                  "client.js",
+                  "src",
+                  "data",
+                  "scripts/sync-yuque.mjs",
+                  "scripts/selftest.mjs",
+                  "scripts/key-routing-selftest.mjs",
+                  "scripts/geodata-smoke.mjs",
+                  "scripts/reverse-image-smoke.mjs",
+                  "cordis.patch.yml",
+                  "README.md",
+                  "scripts/map-selftest.mjs"
+              ],
+    "dsh":  {
+                "bundle":  {
+                               "patch":  "./cordis.patch.yml"
+                           },
+                "client":  {
+                               "platform":  "web",
+                               "inject":  [
+
+                                          ]
+                           }
+            },
+    "engines":  {
+                    "dsh":  "\u003e=0.2.1-rc.5"
+                },
+    "license":  "MIT"
 }

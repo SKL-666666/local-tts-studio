@@ -429,14 +429,50 @@ export async function closeCase({ summary = '', acknowledgeWeak = false } = {}) 
   })
 }
 
-export async function addHypothesis({ label, level, note, coverage } = {}) {
+/**
+ * 候选的可选地图字段：只有证据/工具真的给出坐标时才写，不能为了在地图上好看而编坐标。
+ * confidence 是模型自评把握（0–100），不是统计概率。
+ */
+function normalizeMapFields(input, existing) {
+  const out = {}
+  if (input.lat !== undefined || input.lon !== undefined) {
+    if (input.lat === null && input.lon === null) {
+      out.lat = null
+      out.lon = null
+    } else {
+      const lat = Number(input.lat)
+      const lon = Number(input.lon)
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        throw new LedgerError('lat / lon 必须同时给出且为有效 WGS-84 坐标（纬度 -90..90，经度 -180..180）；不知道坐标就留空，不能编造')
+      }
+      out.lat = Math.round(lat * 100000) / 100000
+      out.lon = Math.round(lon * 100000) / 100000
+    }
+  }
+  if (input.confidence !== undefined) {
+    if (input.confidence === null || input.confidence === '') out.confidence = null
+    else {
+      const n = Number(input.confidence)
+      if (!Number.isFinite(n) || n < 0 || n > 100) throw new LedgerError('confidence 必须是 0–100 的数字（候选把握度，不是统计概率）')
+      out.confidence = Math.round(n)
+    }
+  }
+  return out
+}
+
+export async function addHypothesis({ label, level, note, coverage, lat, lon, confidence } = {}) {
   return withState(FILE, INITIAL, state => {
     const c = activeCase(state)
     const raw = requireText(label, 'label（候选名称）')
     const existing = c.hypotheses.find(h => h.label.toLowerCase() === raw.toLowerCase())
+    const mapFields = normalizeMapFields({ lat, lon, confidence })
     if (existing) {
       if (coverage !== undefined) {
         existing.coverage = normalizeCoverage(coverage)
+        c.updatedAt = nowIso()
+      }
+      if (Object.keys(mapFields).length) {
+        Object.assign(existing, mapFields)
         c.updatedAt = nowIso()
       }
       return { case: c, hypothesis: existing, existed: true }
@@ -448,6 +484,7 @@ export async function addHypothesis({ label, level, note, coverage } = {}) {
       status: '候选',
       coverage: normalizeCoverage(coverage),
       note: text(note),
+      ...mapFields,
       createdAt: nowIso(),
     }
     c.hypotheses.push(h)
@@ -555,7 +592,7 @@ export async function updateEvidence({ id, ...patch } = {}) {
   })
 }
 
-export async function updateHypothesis({ label, status, level, note, coverage } = {}) {
+export async function updateHypothesis({ label, status, level, note, coverage, lat, lon, confidence } = {}) {
   const target = requireText(label, 'label（候选名称或编号 h1）')
   return withState(FILE, INITIAL, state => {
     const c = activeCase(state)
@@ -565,6 +602,7 @@ export async function updateHypothesis({ label, status, level, note, coverage } 
     if (level !== undefined) h.level = text(level) || '未分层'
     if (note !== undefined) h.note = text(note)
     if (coverage !== undefined) h.coverage = normalizeCoverage(coverage)
+    Object.assign(h, normalizeMapFields({ lat, lon, confidence }, h))
     c.updatedAt = nowIso()
     return { case: c, hypothesis: h }
   })

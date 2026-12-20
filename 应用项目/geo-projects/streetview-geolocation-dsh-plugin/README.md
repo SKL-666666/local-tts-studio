@@ -1,10 +1,10 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.14.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.15.0`。它提供：
 
 1. **「图寻模式」Agent 预设**：只做街景定位分析的提示词，不写代码、不跑工程任务；先观察、先大后小、查知识库、记录证据、诚实表达把握度。
 2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
-3. **证据账本 + 证据硬度、定量与反证审计（0.14.0 增强）**：把候选地点、覆盖先验、支持/反对证据、可靠度、适用范围、待验证清单、计量锚点与反证检验落在本地，不靠上下文记忆。`add_evidence` 必须填 `kind`（fact 事实观察 / document 原文核对 / inference 推断 / snippet 仅看摘要 / impression 印象猜测 / absence 查无结果），只有 fact/document 算硬证据；`fact` 还须填 `legibility`（clear 逐字清晰 / partial 部分模糊 / guess 猜读），只有 clear 才可锁定，partial 只能当线索，guess 须改 impression。`add_hypothesis` / `update_hypothesis` 可标 `coverage`（rich/normal/sparse/rare/unknown）。**`add_measurement` 记录可复算的尺度/几何计量**（名称、已知基准、实际量得的像素/角度/推算、结论）；**`add_counter_check` 对首选写出可证伪预测并实际查证**（prediction、test、result=survived/refuted/inconclusive）。没有计量锚点或没有 survived 反证检验只算证据不足、只能低置信；反证结果 refuted 却仍标 supported 属结构性问题，必须先改候选状态。缺少硬证据支持、软证据充硬、查无结果当支持、未评估覆盖、未读原文或强制封案的候选取向，会在 `status` 显示警告并阻止 `close`；缺 kind/可靠度、fact 缺可读性、partial 冒充排他、guess 挂票、软证据挂支持、硬反对仍 supported、并列首选等**结构性问题必须修正**，不能靠 `acknowledgeWeak` 跳过；只有证据不足类（领先无硬证据、覆盖先验低/未知、关键事实只到 partial、未计量、未完成 survived 反证）才可在 summary 明写首选/备选/置信度低/缺口并传 `acknowledgeWeak=true` 低置信封案。该机制来自真实错案复盘（把秘鲁普卡尔帕判成巴拉圭、把巴西朗多尼亚判成圣保罗/里约、把波兰北部误判成捷克，以及雾中铁路、夜间车队、湖区酒店、贵州河谷四题的逐题复盘）：泛语言词只证语言、不证国家；可读词形与模糊图案要分开；稀疏覆盖要降先验；强检索必须读原文；不能自造“某国没有”的反证；不能把语义先验当几何验证，不能把写进观察的反证搁置。见下方「证据硬度审计」。
+3. **证据账本 + 证据硬度、定量与反证审计（0.14.0 增强）**：把候选地点、覆盖先验、支持/反对证据、可靠度、适用范围、待验证清单、计量锚点与反证检验落在本地，不靠上下文记忆。`add_evidence` 必须填 `kind`（fact 事实观察 / document 原文核对 / inference 推断 / snippet 仅看摘要 / impression 印象猜测 / absence 查无结果），只有 fact/document 算硬证据；`fact` 还须填 `legibility`（clear 逐字清晰 / partial 部分模糊 / guess 猜读），只有 clear 才可锁定，partial 只能当线索，guess 须改 impression。`add_hypothesis` / `update_hypothesis` 可标 `coverage`（rich/normal/sparse/rare/unknown），并可带真实坐标 `lat`/`lon` 与把握度 `confidence`（0–100）供地点地图打点。**`add_measurement` 记录可复算的尺度/几何计量**（名称、已知基准、实际量得的像素/角度/推算、结论）；**`add_counter_check` 对首选写出可证伪预测并实际查证**（prediction、test、result=survived/refuted/inconclusive）。没有计量锚点或没有 survived 反证检验只算证据不足、只能低置信；反证结果 refuted 却仍标 supported 属结构性问题，必须先改候选状态。缺少硬证据支持、软证据充硬、查无结果当支持、未评估覆盖、未读原文或强制封案的候选取向，会在 `status` 显示警告并阻止 `close`；缺 kind/可靠度、fact 缺可读性、partial 冒充排他、guess 挂票、软证据挂支持、硬反对仍 supported、并列首选等**结构性问题必须修正**，不能靠 `acknowledgeWeak` 跳过；只有证据不足类（领先无硬证据、覆盖先验低/未知、关键事实只到 partial、未计量、未完成 survived 反证）才可在 summary 明写首选/备选/置信度低/缺口并传 `acknowledgeWeak=true` 低置信封案。该机制来自真实错案复盘（把秘鲁普卡尔帕判成巴拉圭、把巴西朗多尼亚判成圣保罗/里约、把波兰北部误判成捷克，以及雾中铁路、夜间车队、湖区酒店、贵州河谷四题的逐题复盘）：泛语言词只证语言、不证国家；可读词形与模糊图案要分开；稀疏覆盖要降先验；强检索必须读原文；不能自造“某国没有”的反证；不能把语义先验当几何验证，不能把写进观察的反证搁置。见下方「证据硬度审计」。
 4. **配额与时间预算闸门**：按「每日图片任务 + 每图每服务 1/10 当日免费额度」预占外部查询次数；另有单图/每日墙钟时间预算，到点提醒，开启闸门时拒绝新的 acquire；服务也可单独停用。额度超额必须停下经用户明确同意。
 5. **`/tuxun` 内置速查指令**：交互式 DSH/触手界面的斜杠命令菜单里直接查本地知识库、读某篇原文、看目录或状态；不经过模型、不花 token。完整街景分析仍走「图寻模式」。
 6. **左侧栏「图寻参数」快捷面板**：全局左侧栏直接点开，不必进插件页找配置；可调每日图片数、单图/每日时间预算、提醒阈值、到点闸门、各服务启停与每日上限、每图比例、时区和备注；刷新查看今日用量、当前图片配额与时间预算，保存即原子写回本地策略文件。主按钮使用 DSH 官方主题前景/填充 token，暗色主题不再白底白字。
@@ -15,6 +15,12 @@
 > 目录：`streetview-geolocation-dsh-plugin`（街景地理定位 DSH 插件版）  
 > 姊妹项目：`../streetview-geolocation-model`（街景地理定位 Model 版）
 
+## 图寻地点图（0.15.0）
+
+- 左侧栏新增 **「图寻地图」**：在 DSH 主区域显示当前（没有则最近有坐标的）案件；右上「停靠到右侧栏」或右侧栏默认引导页里的「图寻地点图」入口，可把同一张地图停靠到右侧栏 Tab。地图每 3 秒只读刷新，模型更新候选后标记自动移动/新增。
+- 地图由 `client.js` 自绘，不依赖外部地图库：Esri World Street Map / World Imagery 免 Key 栅格瓦片，支持拖拽平移、滚轮/按钮缩放、街道/卫星切换、点击候选看坐标/状态/把握度/正反票数和备注、重新适配全部候选。
+- **让标记出现的唯一方式是把坐标写进账本**：`tuxun_geocode`、路网或实测确实给出坐标后，模型在 `tuxun_ledger` 的 `add_hypothesis` 传 `lat`、`lon`、可选 `confidence`（0–100 自评）；已有候选改用 `update_hypothesis`。工具与模型提示词已同步此约定；禁止为地图好看编坐标；没有坐标的候选仍列在图例中并标「未定位」。
+- Host 新增只读 `GET /plugins/dsh-tuxun-knowledge/map`（沿用 DSH 鉴权，不返回 Key，不接受写入）；`GET config` 语义不变。离线自检 `node scripts/map-selftest.mjs` 覆盖坐标校验、越界拒绝、补坐标更新、接口投影和 200 路由；客户端用 mock 检查 5 个槽位注册与右栏 `tuxun-map` 类型。浏览器真实渲染/停靠仍需重启后验收。
 ## 当前状态
 
 - 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后完全重启 DSH 桌面端，新建会话并选「图寻模式」让 0.9.x 的实战方法提示与路网走向输出生效；旧进程不会热加载。设置页若提示“当前 DSH 主进程还没有加载带 Key 的设置接口”，就是旧进程未退出。**
@@ -211,7 +217,7 @@ src/quota.js        配额与墙钟时间预算闸门（本地文件），含策
 src/storage.js      状态路径、原子写入、按文件串行
 src/geodata.js      五个免 Key 外部地理数据工具（自动预占配额、下载图到临时目录、解析排版）
 src/reverse-image.js 百度识图反图搜（无头浏览器取 ACS 令牌、上传、解析 cardData/pcsimi）
-client.js           手写浏览器模块（无构建）：左侧栏「图寻参数」入口与配置页
+client.js           手写浏览器模块（无构建）：左侧栏「图寻参数」「图寻地图」入口、地图页与右侧「图寻地点图」Tab
 data/catalog.json   语雀完整目录树
 data/knowledge.json 同步下的文档正文与元数据
 data/doc-availability.json  9 篇不可读文档的原因
@@ -219,6 +225,8 @@ data/fuzzy-aliases.json     模糊描述别名组
 data/quota-policy.json      每日/单图配额策略、时间预算、服务开关
 scripts/sync-yuque.mjs      语雀公开接口同步器
 scripts/selftest.mjs        离线自检
+scripts/map-selftest.mjs    地图坐标/投影/只读路由离线自检
+src/map-route.js   GET /plugins/dsh-tuxun-knowledge/map 只读快照
 scripts/geodata-smoke.mjs   联网冒烟（临时状态，不占用户配额）
 scripts/reverse-image-smoke.mjs 反图搜联网冒烟（临时状态，不占用户配额）
 cordis.patch.yml    「图寻模式」预设声明与提示词
@@ -233,6 +241,6 @@ docs/               前期研究方案与设计文档
 - `total` 是候选篇数（命中查询任一词即计入），不是精确相关度；模糊别名只覆盖预置同义说法，没命中的长句可拆成短词。检索强度是按命中位置与词项权重算的启发式标签，不是模型置信度。
 - `regex` 只做本地正则扫描（上限 160 字符、逐篇最多计数 50 次），复杂正则可能较慢；`phrase` 是规范化后的连续子串，不跨标点/换行。`all` 对无空格长句较严格，建议用空格分隔关键词。
 - `/tuxun` 依赖界面组合了 `commands` 注册表；是否显示在手机/触手菜单由此决定。命令不能被模型调用（它是面向用户的斜杠命令），离线自检只验证了注册和 handler，未做真实 UI 点击验收。
-- 参数面板的离线测试只能证明路由校验、参数保存/生效、模板函数、槽位注册和临时文件读写；不证明真实浏览器渲染或按钮主题对比度，也不能替代重启后的真实 UI 验收。Host 新路由返回 404 说明当前运行进程仍是旧版，不是参数文件错误。
+- 参数面板的离线测试只能证明路由校验、参数保存/生效、模板函数、槽位注册和临时文件读写；不证明真实浏览器渲染或按钮主题对比度，也不能替代重启后的真实 UI 验收。Host 新路由返回 404 说明当前运行进程仍是旧版，不是参数文件错误。0.15.0 的地点图同样只做了投影/路由/注册 mock 自检：像素坐标与拖动缩放的实际浏览器行为、Esri 图片在 DSH 客户端 CSP/离线网络下能否加载，仍需重启后实看；地图只显示账本中显式带坐标的候选，不自动从自然语言地点名猜坐标。
 - 参数面板没有新增独立管理员权限：能打开该 DSH 会话并访问其同源 API 的人即可改配额策略；不要把 DSH 端口暴露给不可信网络。修改每日上限只影响本工具后续 `tuxun_quota` 的判断，不冻结已经发生的调用。
 - 目录日期：2026-12-18；知识库/多模式检索/`/tuxun` 升级、账本与闸门实现：2026-12-19；侧栏参数面板与配置路由：2026-12-19；时间预算、服务开关与按钮主题修复（0.5.0）：2026-12-19；事实可读性门槛（0.13.0）：2026-12-19；计量锚点与反证检验（0.14.0）：2026-12-20。

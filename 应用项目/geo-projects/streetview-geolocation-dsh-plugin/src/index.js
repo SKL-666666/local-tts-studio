@@ -6,6 +6,7 @@
 import { browseCatalog, readArticle, searchKnowledge, SEARCH_MODE_LABELS } from './knowledge.js'
 import { registerTuxunCommands } from './commands.js'
 import { registerConfigRoute } from './config-route.js'
+import { registerMapRoute } from './map-route.js'
 import { createGeoTools } from './geodata.js'
 import { createReverseImageTool } from './reverse-image.js'
 import {
@@ -224,7 +225,10 @@ async function runLedger(args) {
       return `${formatLedger(opened)}\n\n${formatStartResult(quota)}`
     }
     case 'add_hypothesis': {
-      const result = await addHypothesis({ label: args.label, level: args.level, note: args.note, coverage: args.coverage })
+      const result = await addHypothesis({
+        label: args.label, level: args.level, note: args.note, coverage: args.coverage,
+        lat: args.lat, lon: args.lon, confidence: args.confidence,
+      })
       return `${formatLedger(result.case)}\n${result.existed ? '该候选已存在，未重复创建。' : `已新增候选 ${result.hypothesis.id}。`}`
     }
     case 'add_evidence': {
@@ -246,7 +250,7 @@ async function runLedger(args) {
     case 'update_hypothesis': {
       const result = await updateHypothesis({
         label: args.label ?? args.hypothesis, status: args.status, level: args.level, note: args.note,
-        coverage: args.coverage,
+        coverage: args.coverage, lat: args.lat, lon: args.lon, confidence: args.confidence,
       })
       return `${formatLedger(result.case)}\n已更新候选 ${result.hypothesis.id}。`
     }
@@ -326,6 +330,9 @@ const ledgerTool = makeTool({
     hypothesis: { type: 'string', description: 'update_hypothesis：候选标签或 id' },
     level: { type: 'string', description: '候选的地理尺度（如 洲/宏观、国家、省州/中观、城市、街道/微观）' },
     coverage: { type: 'string', description: '候选国家/地区的街景覆盖先验：rich 丰富 / normal 一般 / sparse 稀疏 / rare 极稀疏 / unknown 未知。命中极稀疏覆盖的随机街景要大幅降权；靠知识库或已知覆盖评估', enum: ['rich', 'normal', 'sparse', 'rare', 'unknown'] },
+    lat: { type: 'number', description: '候选中心纬度 WGS-84（可选）。只有 geocode/工具/实测真的给出或推得坐标才填，并同步填 lon；不知道就别编。也可在 add_hypothesis / update_hypothesis 中补上' },
+    lon: { type: 'number', description: '候选中心经度 WGS-84（可选），与 lat 同时填。地图面板按候选坐标打点' },
+    confidence: { type: 'number', description: '候选把握度 0–100（可选，自评不是统计概率）。用于地图排序/显示，不能替代证据硬度审计' },
     status: { type: 'string', description: '候选状态：open / supported / uncertain / rejected；update_hypothesis 用', enum: ['open', 'supported', 'uncertain', 'rejected'] },
     note: { type: 'string', description: '备注' },
     claim: { type: 'string', description: 'add_evidence：这条证据支持/反对什么命题' },
@@ -401,8 +408,8 @@ export function apply(ctx, config = {}) {
   // bundle 中的常驻 UI 桥接实例只提供参数面板的 Host 路由；
   // 5 个工具和 /tuxun 仍只属于「图寻模式」预设内的实例，不污染其他模式。
   if (config?.uiOnly === true) {
-    if (typeof ctx.inject === 'function') ctx.inject(['webServer'], webCtx => registerConfigRoute(webCtx))
-    else if (ctx.webServer) registerConfigRoute(ctx)
+    if (typeof ctx.inject === 'function') ctx.inject(['webServer'], webCtx => { registerConfigRoute(webCtx); registerMapRoute(webCtx) })
+    else if (ctx.webServer) { registerConfigRoute(ctx); registerMapRoute(ctx) }
     return
   }
   for (const tool of tools) {

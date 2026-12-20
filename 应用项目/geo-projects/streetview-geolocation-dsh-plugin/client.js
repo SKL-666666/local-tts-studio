@@ -10,13 +10,23 @@ window.__ModuleLoader__.load({
   factory: (require) => {
     const React = require('react')
     const h = React.createElement
-    const { useEffect, useState, useCallback } = React
+    const { useEffect, useState, useCallback, useRef, useMemo } = React
     const module = { exports: {} }
     const exports = module.exports
 
     const PANEL_ID = 'dsh-tuxun-knowledge'
     const ENDPOINT = '/plugins/dsh-tuxun-knowledge/config'
-    const inject = ['slots']
+    const MAP_PANEL_ID = 'dsh-tuxun-map'
+    const MAP_ENDPOINT = '/plugins/dsh-tuxun-knowledge/map'
+    const MAP_KIND = 'tuxun-map'
+    const MAP_TAB_ID = 'dsh-tuxun-knowledge.map'
+    const buttonStyle = {
+      font: 'inherit', fontSize: 13, lineHeight: 1.35, padding: '7px 12px', borderRadius: 9,
+      border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))',
+      background: 'var(--dsw-alias-bg-layer-2, #242a36)', color: 'var(--dsw-alias-label-primary, #e5e7eb)',
+      cursor: 'pointer', whiteSpace: 'nowrap',
+    }
+    const inject = ['slots', 'sidebarRightTabs', 'sidebarRight']
     const KEY_FIELDS = [
       {
         name: 'baiduAk', label: '百度全景 AK（中国区街景主源）',
@@ -534,18 +544,316 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // ── 图寻地点图：无第三方地图库的轻量 Web Mercator 瓦片地图 ─────────────
+    // 不 require maplibre（DSH 客户端不能随意 require 未声明依赖）。
+    // 坐标统一 WGS-84；底图 Esri World Street Map / World Imagery 免 Key，仅用于候选核对。
+    const TILE_SOURCES = {
+      street: {
+        label: '街道', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      },
+      satellite: {
+        label: '卫星', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      },
+    }
+    const MAP_COLORS = { supported: '#22c55e', uncertain: '#f59e0b', rejected: '#94a3b8', '候选': '#38bdf8', open: '#38bdf8' }
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+
+    function tileUrl(template, z, x, y) {
+      return template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))
+    }
+    function mapProject(lon, lat, z) {
+      const n = 256 * (2 ** z)
+      const safeLat = clamp(lat, -85.05112878, 85.05112878)
+      const sin = Math.sin(safeLat * Math.PI / 180)
+      return { x: (lon + 180) / 360 * n, y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * n }
+    }
+    function fitMapView(points) {
+      if (!points.length) return { lon: 0, lat: 20, zoom: 2 }
+      if (points.length === 1) return { lon: points[0].lon, lat: points[0].lat, zoom: 11 }
+      const lats = points.map(p => p.lat), lons = points.map(p => p.lon)
+      const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLon = Math.min(...lons), maxLon = Math.max(...lons)
+      const latSpan = Math.max(0.02, maxLat - minLat), lonSpan = Math.max(0.02, maxLon - minLon)
+      const byLat = Math.log2(140 / latSpan), byLon = Math.log2(300 / lonSpan)
+      return { lat: (minLat + maxLat) / 2, lon: (minLon + maxLon) / 2, zoom: clamp(Math.floor(Math.min(byLat, byLon)), 1, 13) }
+    }
+
+    function fetchMapSnapshot() {
+      return fetch(requestUrl(MAP_ENDPOINT), { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
+        const body = await response.json().catch(() => ({}))
+        if (!response.ok || body.ok === false) throw new Error(body.error || ('HTTP ' + response.status))
+        return body
+      })
+    }
+    function useMapSnapshot(intervalMs) {
+      const [snapshot, setSnapshot] = useState(null)
+      const [error, setError] = useState('')
+      const [loading, setLoading] = useState(true)
+      const refresh = useCallback(async () => {
+        try {
+          const body = await fetchMapSnapshot()
+          setSnapshot(body)
+          setError('')
+        } catch (err) {
+          setError(String(err?.message ?? err))
+        } finally { setLoading(false) }
+      }, [])
+      useEffect(() => {
+        refresh()
+        const timer = setInterval(refresh, intervalMs)
+        return () => clearInterval(timer)
+      }, [refresh, intervalMs])
+      return { snapshot, error, loading, refresh }
+    }
+
+    function GeoMap({ snapshot }) {
+      const points = useMemo(() => (snapshot?.current?.hypotheses ?? []).filter(h =>
+        typeof h.lat === 'number' && typeof h.lon === 'number' && Number.isFinite(h.lat) && Number.isFinite(h.lon),
+      ), [snapshot])
+      const signature = (snapshot?.current?.id ?? '') + '|' + points.map(p => [p.id, p.lat, p.lon].join(':')).join('|')
+      const [view, setView] = useState(() => fitMapView(points))
+      const [source, setSource] = useState('street')
+      const [selected, setSelected] = useState(null)
+      const [size, setSize] = useState({ w: 640, h: 420 })
+      const hostRef = useRef(null)
+      const drag = useRef(null)
+      const fitted = useRef('')
+      useEffect(() => {
+        if (!hostRef.current || typeof ResizeObserver === 'undefined') return undefined
+        const ro = new ResizeObserver(entries => {
+          const box = entries[0]?.contentRect
+          if (box && box.width > 10 && box.height > 10) setSize({ w: Math.round(box.width), h: Math.round(box.height) })
+        })
+        ro.observe(hostRef.current)
+        return () => ro.disconnect()
+      }, [])
+      useEffect(() => {
+        if (fitted.current === signature || !points.length) return
+        fitted.current = signature
+        setView(fitMapView(points))
+        setSelected(null)
+      }, [signature, points])
+      useEffect(() => { if (selected && !points.some(p => p.id === selected)) setSelected(null) }, [points, selected])
+
+      const z = clamp(Math.round(view.zoom), 1, 18)
+      const center = mapProject(view.lon, view.lat, z)
+      const left = center.x - size.w / 2
+      const top = center.y - size.h / 2
+      const tiles = []
+      const template = TILE_SOURCES[source].url
+      const limit = 2 ** z
+      for (let tx = Math.floor(left / 256); tx <= Math.floor((left + size.w) / 256); tx++) {
+        for (let ty = Math.floor(top / 256); ty <= Math.floor((top + size.h) / 256); ty++) {
+          if (ty < 0 || ty >= limit) continue
+          const wrapped = ((tx % limit) + limit) % limit
+          tiles.push({ key: z + '/' + tx + '/' + ty, url: tileUrl(template, z, wrapped, ty), x: tx * 256 - left, y: ty * 256 - top })
+        }
+      }
+      const move = (dx, dy) => {
+        const world = 256 * (2 ** z)
+        setView(prev => {
+          let lon = prev.lon + dx / world * 360
+          if (lon > 180) lon -= 360
+          if (lon < -180) lon += 360
+          const lat = clamp(prev.lat + dy / world * 360 * Math.cos(prev.lat * Math.PI / 180), -82, 82)
+          return { ...prev, lon, lat, zoom: z }
+        })
+      }
+      const zoomBy = delta => setView(prev => ({ ...prev, zoom: clamp(Math.round(prev.zoom) + delta, 1, 18) }))
+      const active = points.find(p => p.id === selected)
+      const btn = {
+        width: 32, height: 32, borderRadius: 8, border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))',
+        background: 'var(--dsw-alias-bg-layer-2, #202532)', color: 'var(--dsw-alias-label-primary, #e5e7eb)',
+        cursor: 'pointer', fontSize: 16, lineHeight: '30px', textAlign: 'center', padding: 0,
+      }
+      return h('div', {
+        ref: hostRef,
+        style: {
+          position: 'relative', overflow: 'hidden', width: '100%', flex: '1 1 auto', minHeight: 340,
+          background: '#10141c', cursor: drag.current ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none',
+        },
+        onPointerDown: event => {
+          if (event.button !== 0 || event.target?.closest?.('button')) return
+          try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
+          drag.current = { x: event.clientX, y: event.clientY }
+        },
+        onPointerMove: event => {
+          if (!drag.current) return
+          move(drag.current.x - event.clientX, drag.current.y - event.clientY)
+          drag.current = { x: event.clientX, y: event.clientY }
+        },
+        onPointerUp: () => { drag.current = null },
+        onPointerCancel: () => { drag.current = null },
+        onWheel: event => { event.preventDefault(); zoomBy(event.deltaY > 0 ? -1 : 1) },
+      },
+        ...tiles.map(t => h('img', {
+          key: t.key, src: t.url, alt: '', draggable: false,
+          style: { position: 'absolute', left: t.x, top: t.y, width: 256, height: 256, pointerEvents: 'none' },
+        })),
+        ...points.map((p, index) => {
+          const pos = mapProject(p.lon, p.lat, z)
+          const sx = pos.x - left, sy = pos.y - top
+          if (sx < -30 || sy < -30 || sx > size.w + 30 || sy > size.h + 30) return null
+          const color = MAP_COLORS[p.status] || MAP_COLORS['候选']
+          const isSelected = p.id === selected
+          return h('button', {
+            key: p.id, type: 'button', title: p.label,
+            onPointerDown: event => event.stopPropagation(),
+            onClick: event => { event.stopPropagation(); setSelected(p.id) },
+            style: {
+              position: 'absolute', left: sx, top: sy, transform: 'translate(-50%, -100%)',
+              height: 26, minWidth: 26, maxWidth: 160, padding: '0 7px', borderRadius: 13,
+              border: '2px solid ' + (isSelected ? '#fff' : 'rgba(255,255,255,.82)'),
+              background: color, color: '#081018', fontWeight: 700, fontSize: 12, cursor: 'pointer',
+              boxShadow: '0 2px 7px rgba(0,0,0,.45)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+            },
+          }, index + 1 + ' ' + p.label)
+        }),
+        h('div', { style: { position: 'absolute', right: 8, top: 8, display: 'flex', flexDirection: 'column', gap: 6 } },
+          h('button', { type: 'button', style: btn, title: '放大', onClick: () => zoomBy(1) }, '+'),
+          h('button', { type: 'button', style: btn, title: '缩小', onClick: () => zoomBy(-1) }, '−'),
+          h('button', {
+            type: 'button', style: { ...btn, width: 'auto', padding: '0 8px', fontSize: 12 }, title: '重新适配全部候选',
+            onClick: () => { fitted.current = ''; if (points.length) { fitted.current = signature; setView(fitMapView(points)) } },
+          }, '适配'),
+        ),
+        h('div', { style: { position: 'absolute', left: 8, top: 8, display: 'flex', gap: 4 } },
+          ...Object.entries(TILE_SOURCES).map(([key, item]) => h('button', {
+            key, type: 'button', onClick: () => setSource(key),
+            style: { ...btn, width: 'auto', padding: '0 9px', fontSize: 12, opacity: source === key ? 1 : 0.72,
+              background: source === key ? 'var(--dsw-alias-bg-layer-4, #343b4b)' : 'var(--dsw-alias-bg-layer-2, #202532)' },
+          }, item.label)),
+        ),
+        active && h('div', {
+          style: {
+            position: 'absolute', left: 10, right: 10, bottom: 24, padding: '8px 10px', borderRadius: 10,
+            background: 'rgba(16,20,28,.9)', color: '#e5e7eb', border: '1px solid rgba(255,255,255,.14)',
+            fontSize: 12, lineHeight: 1.55, pointerEvents: 'auto',
+          },
+        },
+          h('div', { style: { fontWeight: 700, marginBottom: 2 } },
+            active.label + ' · ' + active.status + (active.confidence === null ? '' : ' · 把握 ' + active.confidence + '%'),
+          ),
+          h('div', null, (active.level || '未分层') + ' · 支持 ' + active.supports + ' / 反对 ' + active.rejects
+            + ' · ' + Number(active.lat).toFixed(5) + ', ' + Number(active.lon).toFixed(5)),
+          active.note ? h('div', { style: { color: '#cbd5e1' } }, active.note) : null,
+        ),
+        !points.length && h('div', {
+          style: {
+            position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', padding: '12px 16px',
+            borderRadius: 12, background: 'rgba(16,20,28,.9)', color: '#e5e7eb', fontSize: 13, textAlign: 'center', maxWidth: '85%',
+          },
+        }, '当前案件没有带坐标的候选。模型在 geocode/路网/实测后调用 tuxun_ledger add_hypothesis 或 update_hypothesis，并传 lat、lon，标记就会自动出现在这里。'),
+        h('div', {
+          style: { position: 'absolute', left: 8, bottom: 5, fontSize: 10, color: '#dbe3ef', background: 'rgba(16,20,28,.62)', padding: '1px 5px', borderRadius: 5 },
+        }, '底图 © Esri · 候选坐标为 WGS-84 · 拖拽平移 / 滚轮缩放'),
+      )
+    }
+
+    function MapHeader({ snapshot, state, onRefresh, onBack, onDock }) {
+      const current = state.snapshot?.current
+      const total = current?.hypotheses?.length ?? 0
+      const located = (current?.hypotheses ?? []).filter(h => typeof h.lat === 'number' && typeof h.lon === 'number').length
+      const b = { ...buttonStyle, padding: '5px 10px', fontSize: 12 }
+      return h('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '12px 14px 9px' } },
+        h('div', { style: { flex: '1 1 220px', minWidth: 0 } },
+          h('div', { style: { fontSize: 16, fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, '图寻地点图'),
+          h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+            current ? (current.title + ' · ' + located + '/' + total + ' 个候选有坐标' + (current.status === 'closed' ? ' · 已封案' : '')) : '暂无案件',
+          ),
+        ),
+        onDock ? h('button', { type: 'button', style: b, onClick: onDock }, '停靠到右侧栏') : null,
+        h('button', { type: 'button', style: b, onClick: onRefresh }, '刷新'),
+        onBack ? h('button', { type: 'button', style: b, onClick: onBack }, '返回') : null,
+      )
+    }
+
+    function MapLegend({ snapshot }) {
+      const hyps = snapshot?.current?.hypotheses ?? []
+      if (!hyps.length) return null
+      return h('div', {
+        style: {
+          padding: '8px 12px', display: 'flex', flexWrap: 'wrap', gap: '5px 10px', fontSize: 12,
+          color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsw-alias-bg-layer-1)',
+        },
+      }, ...hyps.map((p, i) => {
+        const has = typeof p.lat === 'number' && typeof p.lon === 'number'
+        return h('span', { key: p.id, style: { opacity: has ? 1 : 0.5 } },
+          (i + 1) + '. ' + p.label + (has ? '' : '（未定位）') + ' · ' + p.status,
+        )
+      }))
+    }
+
+    function MapPage({ onBack, onDock }) {
+      const state = useMapSnapshot(3000)
+      return h('div', { className: 'txp-map-page', style: { height: '100%', width: '100%', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', overflow: 'hidden' } },
+        h(MapHeader, { snapshot: state.snapshot, state, onRefresh: state.refresh, onBack, onDock }),
+        state.error ? h('div', { style: { padding: '6px 14px', color: 'var(--dsw-alias-label-danger, #ef4444)', fontSize: 12 } }, '读取地图数据失败：' + state.error) : null,
+        h(GeoMap, { snapshot: state.snapshot }),
+        h(MapLegend, { snapshot: state.snapshot }),
+      )
+    }
+
+    function MapSidebar() {
+      const state = useMapSnapshot(3000)
+      return h('div', { style: { height: '100%', width: '100%', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', overflow: 'hidden' } },
+        h(MapHeader, { snapshot: state.snapshot, state, onRefresh: state.refresh }),
+        state.error ? h('div', { style: { padding: '6px 12px', color: 'var(--dsw-alias-label-danger, #ef4444)', fontSize: 12 } }, '读取失败：' + state.error) : null,
+        state.snapshot?.current?.summary ? h('div', { style: { padding: '0 12px 8px', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, '结论：' + state.snapshot.current.summary) : null,
+        h(GeoMap, { snapshot: state.snapshot }),
+        h(MapLegend, { snapshot: state.snapshot }),
+      )
+    }
+
+    function MapIcon({ size = 16 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', style: { flex: 'none' } },
+        h('path', { d: 'M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z' }),
+        h('circle', { cx: 12, cy: 10, r: 2.5 }),
+      )
+    }
+
     function apply(ctx) {
       const slots = ctx.get ? ctx.get('slots') : undefined
       if (!slots) return
       const back = () => {
         try { ctx.get('layout')?.selectPanel(null) } catch {}
       }
+      const dock = () => {
+        try {
+          const right = ctx.get ? ctx.get('sidebarRight') : undefined
+          if (right?.openTab) right.openTab(MAP_KIND)
+        } catch {}
+      }
       slots.inject('sidebar.panellist', () =>
         slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 12, label: '图寻参数' }, PanelIcon),
+      )
+      slots.inject('sidebar.panellist', () =>
+        slots.register({ name: 'sidebar.panellist', id: MAP_PANEL_ID, order: 13, label: '图寻地图' }, MapIcon),
       )
       slots.inject('main', () =>
         slots.register({ name: 'main', key: PANEL_ID }, () => h(ConfigPage, { onBack: back })),
       )
+      slots.inject('main', () =>
+        slots.register({ name: 'main', key: MAP_PANEL_ID }, () => h(MapPage, { onBack: back, onDock: dock })),
+      )
+      // 右侧栏第一个 Tab：在右栏默认引导页中提供「图寻地点图」入口，可停靠并自动刷新。
+      const tabs = ctx.get ? ctx.get('sidebarRightTabs') : undefined
+      if (tabs?.register) {
+        const registerTab = () => tabs.register({
+          id: MAP_TAB_ID,
+          kind: MAP_KIND,
+          title: () => '图寻地点图',
+          guide: {
+            order: 20,
+            title: () => '图寻地点图',
+            description: () => '把证据账本里的候选地点按坐标打在地图上，随定位更新',
+          },
+        })
+        if (typeof ctx.effect === 'function') ctx.effect(registerTab, 'tuxun-map.tab')
+        else registerTab()
+        slots.inject('sidebar.right.pane.tab', () =>
+          slots.register({ name: 'sidebar.right.pane.tab', key: MAP_TAB_ID }, MapSidebar),
+        )
+      }
     }
 
     exports.apply = apply
