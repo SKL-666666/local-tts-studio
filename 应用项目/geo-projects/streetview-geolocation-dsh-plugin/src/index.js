@@ -8,6 +8,8 @@ import { registerTuxunCommands } from './commands.js'
 import { registerConfigRoute } from './config-route.js'
 import { registerMapRoute } from './map-route.js'
 import { createGeoTools } from './geodata.js'
+import { createLandmarkTool } from './landmarks.js'
+import { createMeasureTools } from './measure.js'
 import { createReverseImageTool } from './reverse-image.js'
 import {
   LedgerError, addEvidence, addHypothesis, addNextCheck, addCounterCheck, addMeasurement, closeCase, formatLedger,
@@ -402,7 +404,9 @@ const quotaTool = makeTool({
   },
 })
 
-export const tools = [searchTool, readTool, catalogTool, ledgerTool, quotaTool, ...geoTools, reverseImageTool]
+export const tools = [
+  searchTool, readTool, catalogTool, ledgerTool, quotaTool, ...geoTools, ...createMeasureTools(), createLandmarkTool(), reverseImageTool,
+]
 
 export function apply(ctx, config = {}) {
   // bundle 中的常驻 UI 桥接实例只提供参数面板的 Host 路由；

@@ -1,6 +1,6 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.16.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.17.0`。它提供：
 
 1. **「图寻模式」Agent 预设**：只做街景定位分析的提示词，不写代码、不跑工程任务；先观察、先大后小、查知识库、记录证据、诚实表达把握度。
 2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
@@ -15,6 +15,13 @@
 
 > 目录：`streetview-geolocation-dsh-plugin`（街景地理定位 DSH 插件版）  
 > 姊妹项目：`../streetview-geolocation-model`（街景地理定位 Model 版）
+
+## Geo-sleuth 式推理与地标反查（0.17.0）
+
+- **提示词升级为“排除与排序”**：新增 5 条高手总纲（先大层级后细节、观察与推断分开、必须保留最强竞争假设并预注册轨迹/角度/位置等可证伪预测、按信息增益分配行动）；原 10 条规则扩为 11 条，新增规则 9 子代理并行（仅当预设确有 `subagent` 工具，主代理仍负责核验入账）。图片分析步骤显式要求裁切和 `enhance` 辨字后再入库；几何分析要求先量像素/角度并对照卫星图记录 `spanM`。
+- **`tuxun_measure` 本地几何计算器**：不联网不扣配额；支持 `distance`（物宽/视场反推距离）、`size`（距离×视角反推尺寸）、`angle`（像素/焦距换算视角）、`shadow`（影长比→太阳高度角）、`bearing`（航向＋相对偏角→绝对方位）。用于车牌/标志/电线杆间距、影长判定南北半球和太阳高度等相对可靠的线索；没有测量依据时它会明确报无法执行。
+- **`tuxun_landmarks` 地标候选核对**：只读检索 Wikimedia Wikipedia（默认英文；可换语言）或 Wikimedia Commons 的周边条目/文件，返回标题、距离、摘要、坐标、缩略图和来源链接；自动预占 `other` 配额 1 次，参数错误不预占，失败也不退额度。它是“找候选”的旁证，不能直接当作画面中地标已匹配；仍需与画面可读特征二次核对，证据入账。
+- **提示词中的使用边界**：先算几何和尺度再选工具；地标输出只用于提出下一步核查，不因名称相似就挂硬证据。`subagent` 仅在当前会话工具清单确实出现时可用，否则按单代理流程继续。
 
 ## 自动裁切放大与主动几何（0.16.0）
 
@@ -89,6 +96,8 @@
 | `tuxun_satellite` | 有 TomTom Key 时优先 Orbis Satellite 单瓦片，额度未放行或失败自动回退 Esri World Imagery；存原图并自动生成 5 张细节裁片路径；自动扣 `satellite_key` 或 `satellite` 配额；之后必须读图 | `latitude`、`longitude` 必填；`spanM` 100–5000 默认 700；`size` 256–2048 默认 1024 |
 | `tuxun_streetview` | 中国区坐标且配百度 Key 时优先百度全景；否则 KartaView Key 主源→KartaView 公开接口免 Key 保底；存原图并自动生成 5 张细节裁片路径；自动扣对应配额；之后必须读图 | `latitude`、`longitude` 必填；`zoomLevel` 12–18 默认 16；`limit` 1–8 默认 5；`download` 默认 true；`pick` 可选 0 起下标 |
 | `tuxun_image_view` | 本地裁切放大用户截图/已有图，不上传、不联网、不扣外部配额；auto 生成 5 张细节块，可选区重裁、enhance 辨字；需要本机 Python+Pillow，失败只给警告 | `path` 必填；`region` auto/center/topleft/topright/bottomleft/bottomright/custom；`target` 256–2048 默认 1024；`enhance`；custom 加 `x0,y0,x1,y1` |
+| `tuxun_measure` | 本地几何/影子/方位换算，不联网不扣配额：由物宽与视角求距离、由距离与视角求尺寸、像素求视角、影长求太阳高度角、航向求绝对方位 | `mode`：distance/size/angle/shadow/bearing；按模式给 `knownSizeM`、`angleDeg`、`distanceM`、`pixelSize`、`focalPx` 或 `fovDeg`+`imageSizePx`、`shadowLengthM`、`headingDeg`+`offsetDeg` |
+| `tuxun_landmarks` | Wikipedia/Commons 周边条目与图片检索，返回标题、距离、坐标、摘要及许可；自动扣 `other` 配额；属于候选旁证而非已匹配地标 | `latitude`、`longitude` 必填；`source`：wikipedia 默认 / commons；`lang` 默认 en；`radiusM` 100–10000 默认 3000；`limit` 1–20 默认 8 |
 | `tuxun_reverse_image` | 百度识图反向图片搜索：上传本地裁剪图，返回识别实体、相同/近同图源标题+链接、相似图片所在页面；自动扣 `reverse_image` 配额；仅作线索 | `imagePath` 必填（本地 JPG/PNG/WebP/GIF/BMP，≤5 MB）；`maxResults` 1–15 默认 8 |
 
 查询建议短而具体：`马来西亚 车牌`、`日本 电线杆`、`Gen 4`、`路桩`。也支持自然描述，如 `棱状电线杆`（会扩展为凹槽/条纹/棱柱/螺纹等同义说法再检索）。  
@@ -194,9 +203,10 @@ dsh plugin --profile desktop add "link:C:/Users/yifen/Desktop/project/应用项�
 
 ```bash
 node scripts/selftest.mjs
+node scripts/insight-selftest.mjs
 ```
 
-预期 `ok: true`，当前基线：`docs: 262`、`readable: 253`、`unavailable: 9`、十一个工具（含 `tuxun_reverse_image`）、`commands: ["tuxun"]`、`searchChecks {modes:["smart","all","phrase","regex","title"], fuzzyQuality:"strong", weakFallback:true}`、`quotaChecks {perImageBase:50, approvedExtra:1, dailyUsed:51, dailyLimit:500, imageLimit:10}`、`ledgerChecks {hypotheses:4, evidence:2}`、`geoChecks {tools:五件套, autoReserved:[geocode,geocode,road,terrain,satellite,streetview], satelliteSaved:true, streetSaved:true}`、`panelChecks {saved:12, routeGet:200, routePost:200, routeRefused:400}`、`timeChecks {defaultPerImageMinutes:15, defaultDailyMinutes:180, warnPercent:80, perImageGateSeconds:60, dailyGateSeconds:60, usageAfterDenied:1, usageAfterRelax:2, serviceDisabledRefused:true, finishClearsActive:true}`。自检还会用 mock 验证反图搜上传/结果页/相似接口、自动预占、参数无效不联网不预占、服务停用不取令牌。自检使用独立临时状态目录和临时策略文件并在结束后删除；真正运行仍读写 `data/`。
+预期 `ok: true`，当前基线：`docs: 262`、`readable: 253`、`unavailable: 9`、十四个工具（新增 `tuxun_measure`、`tuxun_landmarks`，含 `tuxun_reverse_image`）、`commands: ["tuxun"]`、`searchChecks {modes:["smart","all","phrase","regex","title"], fuzzyQuality:"strong", weakFallback:true}`、`quotaChecks {perImageBase:50, approvedExtra:1, dailyUsed:51, dailyLimit:500, imageLimit:10}`、`ledgerChecks {hypotheses:4, evidence:2}`、`geoChecks {tools:五件套, autoReserved:[geocode,geocode,road,terrain,satellite,streetview], satelliteSaved:true, streetSaved:true}`、`panelChecks {saved:12, routeGet:200, routePost:200, routeRefused:400}`、`timeChecks {defaultPerImageMinutes:15, defaultDailyMinutes:180, warnPercent:80, perImageGateSeconds:60, dailyGateSeconds:60, usageAfterDenied:1, usageAfterRelax:2, serviceDisabledRefused:true, finishClearsActive:true}`。`insight-selftest.mjs` 基线 `ok:true`、`measure:["distance","size","shadow","bearing","angle"]`、`landmarkSources:["wikipedia","commons"]`、`acquireLog:["other","other"]`。自检还会用 mock 验证反图搜上传/结果页/相似接口、自动预占、参数无效不联网不预占、服务停用不取令牌。自检使用独立临时状态目录和临时策略文件并在结束后删除；真正运行仍读写 `data/`。
 真实联网冒烟（不占用户额度，用临时状态目录；地理数据冒烟会真实访问五个免 Key 数据源并删除临时图片）：
 
 ```bash
@@ -216,7 +226,9 @@ node scripts/reverse-image-smoke.mjs "C:/path/to/small-test.jpg"
 ### 目录结构
 
 ```text
-src/index.js        工具定义与注册（11 个工具）、结果排版（含检索强度/外搜建议）
+src/index.js        工具定义与注册（14 个工具）、结果排版（含检索强度/外搜建议）
+src/measure.js      本地几何换算工具 tuxun_measure（distance/size/angle/shadow/bearing）
+src/landmarks.js    Wikimedia 周边地标与共享图片检索工具 tuxun_landmarks
 src/config-route.js Host 端同源配置 GET/POST 路由（只在 uiOnly 根行启用）
 src/knowledge.js    5 种检索模式、质量评估、别名扩展、文章读取、目录浏览
 src/commands.js     `/tuxun` 斜杠命令（速查/读文/目录/状态）
@@ -234,6 +246,7 @@ data/quota-policy.json      每日/单图配额策略、时间预算、服务开
 scripts/sync-yuque.mjs      语雀公开接口同步器
 scripts/selftest.mjs        离线自检
 scripts/map-selftest.mjs    地图坐标/投影/只读路由离线自检
+scripts/insight-selftest.mjs 几何测量与地标检索 mock 自检
 src/map-route.js   GET /plugins/dsh-tuxun-knowledge/map 只读快照
 scripts/geodata-smoke.mjs   联网冒烟（临时状态，不占用户配额）
 scripts/reverse-image-smoke.mjs 反图搜联网冒烟（临时状态，不占用户配额）

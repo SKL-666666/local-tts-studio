@@ -40,7 +40,7 @@ try {
   const expectedTools = [
     'tuxun_kb_search', 'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_ledger', 'tuxun_quota',
     'tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview',
-    'tuxun_image_view', 'tuxun_reverse_image',
+    'tuxun_image_view', 'tuxun_measure', 'tuxun_landmarks', 'tuxun_reverse_image',
   ]
   assert.deepEqual(plugin.tools.map(t => t.name), expectedTools)
 
