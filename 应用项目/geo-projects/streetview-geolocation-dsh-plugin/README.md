@@ -1,10 +1,10 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.12.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.14.0`。它提供：
 
 1. **「图寻模式」Agent 预设**：只做街景定位分析的提示词，不写代码、不跑工程任务；先观察、先大后小、查知识库、记录证据、诚实表达把握度。
 2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
-3. **证据账本 + 证据硬度审计（0.12.0 增强）**：把候选地点、覆盖先验、支持/反对证据、可靠度、适用范围、待验证清单落在本地，不靠上下文记忆。`add_evidence` 必须填 `kind`（fact 事实观察 / document 原文核对 / inference 推断 / snippet 仅看摘要 / impression 印象猜测 / absence 查无结果），只有 fact/document 算硬证据；`add_hypothesis` / `update_hypothesis` 可标 `coverage`（rich/normal/sparse/rare/unknown）。缺少硬证据支持、软证据充硬、查无结果当支持、未评估覆盖、未读原文或强制封案的候选取向，会在 `status` 显示警告并阻止 `close`；缺 kind/可靠度、软证据挂支持、硬反对仍 supported、并列首选等**结构性问题必须修正**，不能靠 `acknowledgeWeak` 跳过；只有证据不足类（领先无硬证据、覆盖先验低/未知）才可在 summary 明写首选/备选/置信度低/缺口并传 `acknowledgeWeak=true` 低置信封案。该机制来自真实错案复盘（把秘鲁普卡尔帕判成巴拉圭）：泛西语卖地词只证语言、不证国家；稀疏覆盖要降先验；强检索必须读原文；不能自造“某国没有”的反证。见下方「证据硬度审计」。
+3. **证据账本 + 证据硬度、定量与反证审计（0.14.0 增强）**：把候选地点、覆盖先验、支持/反对证据、可靠度、适用范围、待验证清单、计量锚点与反证检验落在本地，不靠上下文记忆。`add_evidence` 必须填 `kind`（fact 事实观察 / document 原文核对 / inference 推断 / snippet 仅看摘要 / impression 印象猜测 / absence 查无结果），只有 fact/document 算硬证据；`fact` 还须填 `legibility`（clear 逐字清晰 / partial 部分模糊 / guess 猜读），只有 clear 才可锁定，partial 只能当线索，guess 须改 impression。`add_hypothesis` / `update_hypothesis` 可标 `coverage`（rich/normal/sparse/rare/unknown）。**`add_measurement` 记录可复算的尺度/几何计量**（名称、已知基准、实际量得的像素/角度/推算、结论）；**`add_counter_check` 对首选写出可证伪预测并实际查证**（prediction、test、result=survived/refuted/inconclusive）。没有计量锚点或没有 survived 反证检验只算证据不足、只能低置信；反证结果 refuted 却仍标 supported 属结构性问题，必须先改候选状态。缺少硬证据支持、软证据充硬、查无结果当支持、未评估覆盖、未读原文或强制封案的候选取向，会在 `status` 显示警告并阻止 `close`；缺 kind/可靠度、fact 缺可读性、partial 冒充排他、guess 挂票、软证据挂支持、硬反对仍 supported、并列首选等**结构性问题必须修正**，不能靠 `acknowledgeWeak` 跳过；只有证据不足类（领先无硬证据、覆盖先验低/未知、关键事实只到 partial、未计量、未完成 survived 反证）才可在 summary 明写首选/备选/置信度低/缺口并传 `acknowledgeWeak=true` 低置信封案。该机制来自真实错案复盘（把秘鲁普卡尔帕判成巴拉圭、把巴西朗多尼亚判成圣保罗/里约、把波兰北部误判成捷克，以及雾中铁路、夜间车队、湖区酒店、贵州河谷四题的逐题复盘）：泛语言词只证语言、不证国家；可读词形与模糊图案要分开；稀疏覆盖要降先验；强检索必须读原文；不能自造“某国没有”的反证；不能把语义先验当几何验证，不能把写进观察的反证搁置。见下方「证据硬度审计」。
 4. **配额与时间预算闸门**：按「每日图片任务 + 每图每服务 1/10 当日免费额度」预占外部查询次数；另有单图/每日墙钟时间预算，到点提醒，开启闸门时拒绝新的 acquire；服务也可单独停用。额度超额必须停下经用户明确同意。
 5. **`/tuxun` 内置速查指令**：交互式 DSH/触手界面的斜杠命令菜单里直接查本地知识库、读某篇原文、看目录或状态；不经过模型、不花 token。完整街景分析仍走「图寻模式」。
 6. **左侧栏「图寻参数」快捷面板**：全局左侧栏直接点开，不必进插件页找配置；可调每日图片数、单图/每日时间预算、提醒阈值、到点闸门、各服务启停与每日上限、每图比例、时区和备注；刷新查看今日用量、当前图片配额与时间预算，保存即原子写回本地策略文件。主按钮使用 DSH 官方主题前景/填充 token，暗色主题不再白底白字。
@@ -19,7 +19,7 @@
 
 - 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后完全重启 DSH 桌面端，新建会话并选「图寻模式」让 0.9.x 的实战方法提示与路网走向输出生效；旧进程不会热加载。设置页若提示“当前 DSH 主进程还没有加载带 Key 的设置接口”，就是旧进程未退出。**
 - 插件只声明预设，不向其他模式全局注入工具；工具只在「图寻模式」的 Agent 组合里出现。参数面板是独立的根级 UI 行 `tool-tuxun-ui`（`config.uiOnly: true`），只注册同源配置路由，不注册工具或命令；预设内的同名插件行才注册工具和 `/tuxun`。
-- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、11 个工具与 `/tuxun` 命令的注册和调用、证据账本（0.12.0 含 kind 必选、fact 须有 observation、document 须有 source、仅推断支撑时 close 被拒并保留计时、snippet 摘要触发封案闸门、改 document 后放行、覆盖先验/分类计数显示）、配额闸门和落盘文件；参数校验/原子保存/配置 GET、POST、拒绝非法值与 405 的临时路由自检；时间预算提醒、单图/每日到点拒绝、关闭闸门仅提醒、服务停用拒绝和 `finish_image` 收尾；以及用 mock fetch 验证五个数据工具的 URL/参数、解析、卫星/街景本地存图、自动预占配额、非法参数不扣配额、停用服务不预留；反图搜用 mock 上传/结果页/相似接口验证解析、本地存图前校验、自动预占及配额未放行时不取令牌。`client.js` 另用 `node --check` 校验语法，未在测试中渲染 React。
+- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、11 个工具与 `/tuxun` 命令的注册和调用、证据账本（0.14.0 含 kind 必选、fact 须有 observation 和 legibility、document 须有 source、仅推断支撑时 close 被拒并保留计时、snippet 摘要触发封案闸门、改 document 后放行、partial 不能排他/单独锁案、guess 不能当事实挂票、升级为 clear 后放行；`add_measurement` 缺字段报错、登记与展示；`add_counter_check` 非法 result 报错、survived 展示；缺计量/缺 survived 会提醒并阻止高置信封案；refuted 仍 supported 被结构性闸门拒绝；覆盖先验/分类计数显示）、配额闸门和落盘文件；参数校验/原子保存/配置 GET、POST、拒绝非法值与 405 的临时路由自检；时间预算提醒、单图/每日到点拒绝、关闭闸门仅提醒、服务停用拒绝和 `finish_image` 收尾；以及用 mock fetch 验证五个数据工具的 URL/参数、解析、卫星/街景本地存图、自动预占配额、非法参数不扣配额、停用服务不预留；反图搜用 mock 上传/结果页/相似接口验证解析、本地存图前校验、自动预占及配额未放行时不取令牌。`client.js` 另用 `node --check` 校验语法，未在测试中渲染 React。
 - 尚未在当前已运行的桌面端做侧栏点击、保存后下一轮生效或新按钮配色的端到端验收（需要重启 DSH 并刷新客户端，见「已知边界」）。
 
 ## 怎么用
@@ -45,7 +45,7 @@
 - 「保存并立即生效」会把表单校验为数字后 `POST` 到同一路由；Host 端再次校验并原子替换 `data/quota-policy.json`，非法值返回 400 且不覆盖旧文件。保存只改本地预算策略，不改任何服务商的真实额度。
 - 页面同时显示：今日图片任务及上限、当前图片标题/编号、各服务今日已用/上限、每图上限和当前图片的额外批准量、今日累计/本图已用时间，以及停用标记。「刷新」重新取状态，「恢复为已保存值」放弃未保存编辑。
 - 时间按**墙钟**从开案到封案累计（暂停聊天也算）；离开当前图请 `tuxun_ledger close`（或 `tuxun_quota finish_image`），否则计时继续。到点并开启闸门时，`tuxun_quota acquire` 返回 `per_image_time_exhausted` / `daily_time_exhausted` 并拒绝，不扣额度；关闭闸门则只在工具结果中提醒收束。时间预算不会中断已发出的请求或模型生成。
-- 面板由 `client.js` 通过 DSH 的 `sidebar.panellist` 与 `main` 槽位注册，`config-route.js` 由 Host 通过 `webServer.register` 注册同源路由，鉴权沿用 DSH 会话。如果重启后仍看不到入口，先刷新客户端，再检查插件管理里 `dsh-tuxun-knowledge` 是否为 0.12.0、enabled，并确认已完全退出再启动 DSH（包括托盘进程）。
+- 面板由 `client.js` 通过 DSH 的 `sidebar.panellist` 与 `main` 槽位注册，`config-route.js` 由 Host 通过 `webServer.register` 注册同源路由，鉴权沿用 DSH 会话。如果重启后仍看不到入口，先刷新客户端，再检查插件管理里 `dsh-tuxun-knowledge` 是否为 0.14.0、enabled，并确认已完全退出再启动 DSH（包括托盘进程）。
 
 ### 不选模式也能秒查：`/tuxun`
 
@@ -68,7 +68,7 @@
 | `tuxun_kb_search` | 检索 253 篇可读正文；返回标题、slug、路径、链接、摘录、模糊扩展、检索强度（强/中/弱/无）和弱命中/无命中时的 Bing/百度外搜建议 | `query` 必填；`mode`：`smart` 默认 / `all` 每词命中 / `phrase` 整句 / `regex` 正则 / `title` 标题目录；`limit` 1–10，默认 5 |
 | `tuxun_kb_read` | 读文章；可用 slug、唯一标题片段或语雀链接；长文分段读；不可读文档会说明原因 | `ref` 必填；`offset` 已读字数，默认 0；`limit` 200–20000，默认 8000 |
 | `tuxun_kb_catalog` | 不带 `query` 看顶级目录；带 `query` 按标题/路径找条目；共 262 篇 DOC（另 43 目录分组、6 外链） | `query` 可选；`limit` 1–200，默认 60 |
-| `tuxun_ledger` | 证据账本：`open` / `add_hypothesis` / `add_evidence` / `update_evidence` / `update_hypothesis` / `add_next_check` / `status` / `export` / `close`；0.12.0 起 `status` 显示证据硬度审计与封案闸门 | `action` 必填；`add_evidence` 必须带 `kind`（fact/document/inference/snippet/impression/absence）及可靠度/尺度/适用条件；`coverage` 标候选覆盖先验；`close` 可用 `acknowledgeWeak=true` 确认低置信封案 |
+| `tuxun_ledger` | 证据账本：`open` / `add_hypothesis` / `add_evidence` / `update_evidence` / `update_hypothesis` / `add_next_check` / `add_measurement` / `add_counter_check` / `status` / `export` / `close`；`status` 显示证据硬度、计量与反证审计及封案闸门 | `action` 必填；`add_evidence` 必须带 `kind`（fact/document/inference/snippet/impression/absence）及可靠度/尺度/适用条件；`add_measurement` 需 `name/reference/measured/conclusion`；`add_counter_check` 需 `hypothesis/prediction/test/result`；`coverage` 标候选覆盖先验；`close` 可用 `acknowledgeWeak=true` 确认低置信封案 |
 | `tuxun_quota` | 配额与时间闸门：`status` 看额度/时间；`start_image` 新图片任务（结束上一张计时）；`acquire` 预占（服务停用或开启闸门时时间到点会拒）；`approve` 登记用户同意后的超额；`finish_image` 提前结束计时 | `action` 必填；`service`、`units`、`purpose`/`note` |
 | `tuxun_geocode` | 地名↔坐标/行政区；内部自动扣 1 次 `geocode` 配额 | `action`: `search` 用 `query`/`count`/`language`；`reverse` 用 `latitude`/`longitude` |
 | `tuxun_roads` | Overpass 查询坐标周围 OSM 道路；输出路名、ref 编号、等级、路面、限速、单行、桥隧及中心距；自动扣 `road` 配额 | `latitude`、`longitude` 必填；`radiusM` 20–2000 默认 300；`limit` 5–100 默认 35 |
@@ -103,7 +103,7 @@
 
 **这是本地、工具层的协作式闸门**：不会拦截模型绕过 `tuxun_quota` 直接调用内置 `web_search`/`web_fetch` 或自己写脚本发 HTTP，也不是 API 服务端配额或防篡改审计。提示词已明确要求先 acquire，自检验证了闸门逻辑与文件落盘；不要把它当作系统级强制计费。
 
-## 证据硬度审计（0.12.0）
+## 证据硬度审计（0.14.0）
 
 真实失败模式是「不是没线索，而是把软印象当硬证据」。账本现在把“证据来自哪里”与“可靠度”分开记，并把案例规则写进提示词与工具闸门：
 
@@ -115,6 +115,11 @@
 - 处理：用 `update_evidence` 把只看摘要的标回 `snippet` 并去读原文，读后把关键句改为 `document` 并填 `source`；用 `update_evidence kind="fact"` + `observation` 把直接观察归类；把泛语言词/自言自语改标 `impression`/`inference` 且去掉 `supports`；用 `update_hypothesis coverage="…"` 先验降权；读原文、查更多裁剪、允许候选降 `uncertain` 或 `rejected`。
 - **低置信出口**：仅当提醒全是“证据不足”类时，若时间已到/证据只能到此，在 `summary` 明写首选、备选、置信度低及具体缺口，重新 `close` 并传 `acknowledgeWeak=true`。工具会封案但保留警告计数，要求最终答复向用户说明低置信与缺口，不能包装成确定结论。`close` 成功后自动 `finish_image` 结束计时。若提醒含结构性问题，即使传 `acknowledgeWeak=true` 也会被拒并逐条列出必须先修正的项。
 - **诊断性、精度与反证复核（0.12.0，根据巴西朗多尼亚错案）**：硬证据只要挂了 `supports/rejects`，必须填 `diagnosticity` 与 `precision`。`diagnosticity`：`exclusive` 排他/只此地有、`diagnostic` 特征诊断、`frequency` 常见/频率、`presence` 存在/相容；`precision`：`country` 国家、`region` 州省、`locality` 城市/地点、`context` 背景条件。`frequency`/`presence` 不能用来 `rejects` 候选；`context` 不能挂票。`fact` 观察作为锁定证据应传 `rechecked=true` 表示已做二次反证复核，否则提醒。背景精度不足、仅有概率证据、关键观察未复核都属证据不足类提醒（可低置信封案）；缺分类、用常见一票否决、用背景条件挂票、空挂无证据 `uncertain` 候选取向、硬反对仍 supported 等属结构性问题，必须先修。工具计数区分硬证据数（硬）与可锁定证据数（硬中有排他/特征诊断性且精度非背景者）。工具层只做结构与元数据校验，不判断证据真假；`diagnosticity` 需模型诚实标示。
+- **可读性门槛（0.13.0，根据波兰北部误判捷克错案）**：`fact` 只要挂 `supports/rejects`，必须填 `legibility`：`clear` 逐字清晰可复核、`partial` 只读出一部分或发虚、`guess` 仅凭轮廓/色块猜读。只有 `clear` 才计入可锁定证据；`partial` 不能标 `exclusive`，单独锁案时只会给“可读性不足，只能当线索”的提醒；`guess` 不能当事实挂票，结构检查会拒绝，应改 `impression`。`observation` 应抄实际读到的文字（保留拼写/变音符）；例如 `zły pies`（波兰语）与 `zlý pes`（捷克语）是词形差异的直接证据，而读不清的红色狗警示牌只是图案线索。水印年份/相机代际只作覆盖或存在性背景，不能由低清小字猜出年份再排他。提示词、`tuxun_ledger` 参数说明与自检同步；这是诚实记账门槛，不是图像识别裁判，不能保证模型读对，但能堵住“猜读冒充确定事实”。
+- **定量锚点与反证检验（0.14.0，根据四题逐题复盘：雾中铁路、夜间车队、湖区酒店、贵州河谷）**：复盘里模型把“看到硬线索”错当成“已用它推理”，全程没做定量几何、只在少数点查了卫星、反查假阳性和提亮耗掉大半时间。账本新增 `measurements` 与 `counterChecks`：
+  - `add_measurement` 必须写 `name`、`reference`（已知尺寸/基准，不能编）、`measured`（像素/比例/角度/推算和误差）、`conclusion`（支持/削弱/排除了什么）。没有可用尺子时不要硬造，由审计提示只能低置信。
+  - `add_counter_check` 必须写目标候选 `hypothesis`、可证伪的 `prediction`（若它在别处哪一处会不同）、实际 `test`（裁剪/对照/工具及所见）和 `result`：`survived` 经受住、`refuted` 首选被推翻/削弱、`inconclusive` 无区分力。只有至少一项 `survived` 才算完成反证；`refuted` 仍标首选属结构性问题，必须重评候选。
+  - 缺计量锚点或缺 `survived` 属于**证据不足类提醒**（可低置信封案，但须明说）；不是自动验证，不能防止模型编造，只是把“读过什么、量过什么、预测与结果”固定到本地账本，提示词还规定读图/提亮最多先用约 1/3 时间、至少留 1/3 做定向检索与定量反证、反查同源要核对结构与来源。见下方「已知边界」。
 - 该审计是规则启发式、不判证据真假，也不替代人/模型判断；它是本地文件，不是服务端防篡改审计。
 
 ## 状态文件
@@ -224,10 +229,10 @@ docs/               前期研究方案与设计文档
 
 - 证据账本只做结构化记录和计数展示，不自动计算概率、不替模型做最终定位；结果质量取决于证据是否诚实、完整。
 - 配额和时间预算约束经 `tuxun_quota acquire`、五个数据工具或 `tuxun_reverse_image` 内置 acquire 的调用；内置 `web_search`/`web_fetch` 仍靠提示词要求手动 acquire，不在传输层拦截（协作式，不是安全强制）。默认每日 500 次是本地预算假设，不是任何特定免费 API 的官方额度，也无公开服务 SLA；数据源限流、超时、失效或覆盖缺口要如实报告，失败不退额度以防重试烧额度。时间预算只在新 acquire 时检查，不会中止已发请求或模型生成；按墙钟计时，不按模型 token 或真实算力成本计费。
-- 0.6.0 已接入五个免 Key 取数工具；0.10.0 已接百度识图反向图搜（依赖本机 Chrome/Edge 取令牌，不是官方开放 API，百度页面结构/风控可能变化）。Mapillary（需要免费 token）或付费商业 API 仍未接入。卫星/街景保存到系统临时目录（默认 `os.tmpdir()/dsh-tuxun-artifacts`，可用 `DSH_TUXUN_ARTIFACT_DIR` 覆盖）；是否长期保留和再分发请核对各数据源条款。工具层自动预占已离线/真实冒烟验证，但新版本需重启 DSH 后才进入运行中的会话。
+- 0.6.0 已接入五个免 Key 取数工具；0.10.0 已接百度识图反向图搜（依赖本机 Chrome/Edge 取令牌，不是官方开放 API，百度页面结构/风控可能变化）；0.13.0 新增事实可读性门槛（`clear` 才能锁定，`partial` 仅线索，`guess` 须改 `impression`）；0.14.0 新增计量锚点与反证检验审计（缺 survived/计量仅提醒，refuted 仍 supported 阻断）。Mapillary（需要免费 token）或付费商业 API 仍未接入。卫星/街景保存到系统临时目录（默认 `os.tmpdir()/dsh-tuxun-artifacts`，可用 `DSH_TUXUN_ARTIFACT_DIR` 覆盖）；是否长期保留和再分发请核对各数据源条款。工具层自动预占已离线/真实冒烟验证，但新版本需重启 DSH 后才进入运行中的会话。
 - `total` 是候选篇数（命中查询任一词即计入），不是精确相关度；模糊别名只覆盖预置同义说法，没命中的长句可拆成短词。检索强度是按命中位置与词项权重算的启发式标签，不是模型置信度。
 - `regex` 只做本地正则扫描（上限 160 字符、逐篇最多计数 50 次），复杂正则可能较慢；`phrase` 是规范化后的连续子串，不跨标点/换行。`all` 对无空格长句较严格，建议用空格分隔关键词。
 - `/tuxun` 依赖界面组合了 `commands` 注册表；是否显示在手机/触手菜单由此决定。命令不能被模型调用（它是面向用户的斜杠命令），离线自检只验证了注册和 handler，未做真实 UI 点击验收。
 - 参数面板的离线测试只能证明路由校验、参数保存/生效、模板函数、槽位注册和临时文件读写；不证明真实浏览器渲染或按钮主题对比度，也不能替代重启后的真实 UI 验收。Host 新路由返回 404 说明当前运行进程仍是旧版，不是参数文件错误。
 - 参数面板没有新增独立管理员权限：能打开该 DSH 会话并访问其同源 API 的人即可改配额策略；不要把 DSH 端口暴露给不可信网络。修改每日上限只影响本工具后续 `tuxun_quota` 的判断，不冻结已经发生的调用。
-- 目录日期：2026-12-18；知识库/多模式检索/`/tuxun` 升级、账本与闸门实现：2026-12-19；侧栏参数面板与配置路由：2026-12-19；时间预算、服务开关与按钮主题修复（0.5.0）：2026-12-19。
+- 目录日期：2026-12-18；知识库/多模式检索/`/tuxun` 升级、账本与闸门实现：2026-12-19；侧栏参数面板与配置路由：2026-12-19；时间预算、服务开关与按钮主题修复（0.5.0）：2026-12-19；事实可读性门槛（0.13.0）：2026-12-19；计量锚点与反证检验（0.14.0）：2026-12-20。

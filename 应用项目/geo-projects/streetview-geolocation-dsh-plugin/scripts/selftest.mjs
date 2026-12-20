@@ -220,11 +220,27 @@ try {
   assert.match(cannotAck, /结构性问题.*必须先/)
   assert.match(cannotAck, /只是摘要\/搜索片段/)
   assert.match(await ledger.execute({ action: 'status' }), /案件仍打开|open/)
-  await ledger.execute({ action: 'update_evidence', id: 'e1', kind: 'fact', reliability: '高', context: '裁切图，右半可见', diagnosticity: 'diagnostic', precision: 'region', rechecked: true })
+  await ledger.execute({ action: 'update_evidence', id: 'e1', kind: 'fact', reliability: '高', context: '裁切图，右半可见', diagnosticity: 'diagnostic', precision: 'region', legibility: 'clear', rechecked: true })
   await ledger.execute({ action: 'update_evidence', id: 'e2', kind: 'document', source: '自检原文摘录：右舵左行清单', diagnosticity: 'diagnostic', precision: 'country' })
   await ledger.execute({ action: 'update_hypothesis', label: '马来半岛', status: 'supported' })
   await ledger.execute({ action: 'update_hypothesis', label: '泰国', status: 'rejected', note: '自检演示' })
   await ledger.execute({ action: 'add_next_check', text: '查知识库：马来西亚 电线杆' })
+  assert.match(await ledger.execute({ action: 'add_measurement', name: '缺基准' }), /缺少 reference/)
+  const measured = await ledger.execute({
+    action: 'add_measurement', name: '自检：电杆与行人尺度', reference: '假设行人眼高 1.6 m',
+    measured: '杆高约为行人的 5.2 倍（量得 91/17.5 px）', conclusion: '近景杆约 8.3 m；仅用于粗尺度校验，不作定位证据',
+  })
+  assert.match(measured, /已登记计量锚点 m1/)
+  assert.match(measured, /计量锚点（1）/)
+  assert.match(measured, /基准：假设行人眼高 1\.6 m/)
+  assert.match(await ledger.execute({ action: 'add_counter_check', hypothesis: '马来半岛', prediction: '若是别处', test: '测试', result: 'maybe' }), /result 只接受/)
+  const checked = await ledger.execute({
+    action: 'add_counter_check', hypothesis: '马来半岛', prediction: '若是泰国而非马来半岛，杆身应为圆杆或不同截面',
+    test: '换了放大裁剪核对杆身竖槽，仍为深竖槽', result: 'survived', note: '自检样例',
+  })
+  assert.match(checked, /已登记反证检验 v1（目标 h1·马来半岛）/)
+  assert.match(checked, /反证检验（1）/)
+  assert.match(checked, /经受住反证检验/)
   const statusText = await ledger.execute({ action: 'status' })
   assert.match(statusText, /裁切图，右半可见/)
   assert.match(statusText, /支持：马来半岛；反对：日本/)
@@ -234,9 +250,13 @@ try {
   assert.match(statusText, /证据硬度审计：通过/)
   assert.match(statusText, /待确认（1）/)
   assert.match(statusText, /泰国/)
+  assert.match(statusText, /\[m1\] 自检：电杆与行人尺度/)
+  assert.match(statusText, /\[v1\] 目标 马来半岛｜经受住反证检验/)
   const exported = JSON.parse(await ledger.execute({ action: 'export' }))
   assert.equal(exported.evidence.length, 2)
   assert.equal(exported.hypotheses.length, 4)
+  assert.equal(exported.measurements.length, 1)
+  assert.equal(exported.counterChecks.length, 1)
   const closed = await ledger.execute({ action: 'close', summary: '自检结束：仅验证结构，不代表真实定位。' })
   assert.match(closed, /案件已封存/)
   assert.doesNotMatch(closed, /无法直接封案/)
@@ -263,14 +283,14 @@ try {
   await ledger.execute({ action: 'add_hypothesis', label: '朗多尼亚', level: '中观/州', coverage: 'normal' })
   await ledger.execute({ action: 'add_hypothesis', label: '圣保罗', level: '中观/州', coverage: 'normal' })
   assert.match(await ledger.execute({
-    action: 'add_evidence', kind: 'fact', claim: '未分类硬证据', observation: '灰混凝土圆杆', reliability: '高', supports: ['朗多尼亚'],
+    action: 'add_evidence', kind: 'fact', claim: '未分类硬证据', observation: '灰混凝土圆杆', legibility: 'clear', reliability: '高', supports: ['朗多尼亚'],
   }), /必须写 diagnosticity/)
   assert.match(await ledger.execute({
     action: 'add_evidence', kind: 'document', claim: '拿常见当排他', source: '自检隔离文档', reliability: '高',
     supports: ['圣保罗'], rejects: ['朗多尼亚'], diagnosticity: 'frequency', precision: 'country',
   }), /不能用来 rejects 候选/)
   assert.match(await ledger.execute({
-    action: 'add_evidence', kind: 'fact', claim: '背景条件混入票数', observation: '旱季枯草', reliability: '高',
+    action: 'add_evidence', kind: 'fact', claim: '背景条件混入票数', observation: '旱季枯草', legibility: 'clear', reliability: '高',
     supports: ['朗多尼亚'], diagnosticity: 'diagnostic', precision: 'context',
   }), /背景线索（precision=context）不能挂 supports\/rejects/)
   await ledger.execute({
@@ -288,7 +308,7 @@ try {
   assert.match(classStatus, /常见≠只此一家/)
   // 把现象观察写成高诊断性、州级精度，但尚未做反证复核：应提醒。
   await ledger.execute({
-    action: 'add_evidence', kind: 'fact', claim: '横担上疑似没有斜撑', observation: '放大后横担连接处像一个角铁而不是长撑杆',
+    action: 'add_evidence', kind: 'fact', claim: '横担上疑似没有斜撑', observation: '放大后横担连接处像一个角铁而不是长撑杆', legibility: 'clear',
     supports: ['朗多尼亚'], reliability: '高', diagnosticity: 'diagnostic', precision: 'region', rechecked: false,
   })
   classStatus = await ledger.execute({ action: 'status' })
@@ -317,6 +337,73 @@ try {
   const emptyAlt = await ledger.execute({ action: 'close', acknowledgeWeak: true, summary: '自检' })
   assert.match(emptyAlt, /不能只空挂一个备选/)
   assert.match(emptyAlt, /结构性问题必须修正/)
+
+  // 病例 3 的机制测试（波兰北部误判捷克）：事实观察必须有可读性；partial 不能冒充排他/单独锁案；guess 不能当事实挂票。
+  process.env.DSH_TUXUN_STATE_DIR = path.join(tempState, 'ledger-legibility')
+  await ledger.execute({ action: 'open', title: '自检：可读性门槛' })
+  await ledger.execute({ action: 'add_hypothesis', label: '波兰北部乡村', level: '宏观/国家', coverage: 'normal' })
+  assert.match(await ledger.execute({
+    action: 'add_evidence', kind: 'fact', claim: '漏标可读性', observation: '© 2019 Google', reliability: '高',
+    supports: ['波兰北部乡村'], diagnosticity: 'exclusive', precision: 'country',
+  }), /必须写 legibility/)
+  assert.match(await ledger.execute({
+    action: 'add_evidence', kind: 'fact', claim: '猜读水印年份', observation: '像 © 2019', legibility: 'guess', reliability: '高',
+    supports: ['波兰北部乡村'], diagnosticity: 'exclusive', precision: 'country',
+  }), /legibility=guess.*不能当事实证据挂/)
+  assert.match(await ledger.execute({
+    action: 'add_evidence', kind: 'fact', claim: '模糊小字冒充排他', observation: '红白黑狗警示牌，字看不清', legibility: 'partial', reliability: '高',
+    supports: ['波兰北部乡村'], diagnosticity: 'exclusive', precision: 'country',
+  }), /不能标 exclusive/)
+  const partialAdded = await ledger.execute({
+    action: 'add_evidence', kind: 'fact', claim: '水印小字只读到一部分', observation: '© 20… 其余像素发虚', legibility: 'partial',
+    reliability: '中', supports: ['波兰北部乡村'], diagnosticity: 'diagnostic', precision: 'country', rechecked: true,
+  })
+  assert.match(partialAdded, /已登记证据 e1/)
+  await ledger.execute({ action: 'update_hypothesis', label: '波兰北部乡村', status: 'supported' })
+  let legStatus = await ledger.execute({ action: 'status' })
+  assert.match(legStatus, /可读性 部分\/模糊/)
+  assert.match(legStatus, /可读性为部分\/模糊/)
+  assert.match(legStatus, /只能当线索/)
+  assert.match(legStatus, /支持 硬1（可锁定0）/)
+  assert.match(await ledger.execute({ action: 'close', summary: '自检：可读性不足时不能直接封案' }), /证据硬度审计提示/)
+  await ledger.execute({ action: 'update_evidence', id: 'e1', legibility: 'clear' })
+  await ledger.execute({
+    action: 'add_measurement', name: '自检：轨距尺度', reference: '标准轨 1435 mm',
+    measured: '截图中轨距约 34 px', conclusion: '只能做透视粗校验，不证明国别',
+  })
+  await ledger.execute({
+    action: 'add_counter_check', hypothesis: '波兰北部乡村', prediction: '若是捷克，路牌词形应不同',
+    test: '放大核对已读到的词形', result: 'survived',
+  })
+  legStatus = await ledger.execute({ action: 'status' })
+  assert.match(legStatus, /证据硬度审计：通过/)
+  assert.match(legStatus, /支持 硬1（可锁定1）/)
+  process.env.DSH_TUXUN_STATE_DIR = mainStateDir
+
+  // 0.14.0：没有 survived 反证或没有计量锚点时不能高置信封案；结果为 refuted 是结构性问题。
+  process.env.DSH_TUXUN_STATE_DIR = path.join(tempState, 'ledger-counter-check')
+  await ledger.execute({ action: 'open', title: '自检：反证检验' })
+  await ledger.execute({ action: 'add_hypothesis', label: '候选A', level: '宏观/国家', coverage: 'normal' })
+  await ledger.execute({
+    action: 'add_evidence', kind: 'document', claim: '排他特征A', source: '自检隔离文档：反证检验',
+    supports: ['候选A'], reliability: '高', diagnosticity: 'exclusive', precision: 'country',
+  })
+  await ledger.execute({ action: 'update_hypothesis', label: '候选A', status: 'supported' })
+  const noQuant = await ledger.execute({ action: 'close', summary: '自检：缺定量与反证' })
+  assert.match(noQuant, /没有任何定量计量锚点/)
+  assert.match(noQuant, /没有一项结果为 survived/)
+  await ledger.execute({
+    action: 'add_measurement', name: '自检：尺度', reference: '已知参照 1', measured: '量得 2', conclusion: '结论',
+  })
+  const refuted = await ledger.execute({
+    action: 'add_counter_check', hypothesis: '候选A', prediction: '若是候选B，这里应不同', test: '实际一查不同', result: 'refuted',
+  })
+  assert.match(refuted, /没有一项结果为 survived/)
+  assert.match(refuted, /结果为“首选被推翻\/削弱”，却仍标 supported/)
+  const blockedByRefute = await ledger.execute({ action: 'close', acknowledgeWeak: true, summary: '自检：反证成立仍封案' })
+  assert.match(blockedByRefute, /结构性问题必须修正/)
+  assert.match(blockedByRefute, /首选被推翻\/削弱/)
+  assert.match(await ledger.execute({ action: 'status' }), /案件仍打开|open/)
   process.env.DSH_TUXUN_STATE_DIR = mainStateDir
 
   // 配额：open 已自动登记第 1 张图（img-...-1），封案会结束该图计时；再显式开配额自检图。

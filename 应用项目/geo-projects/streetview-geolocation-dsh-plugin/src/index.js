@@ -9,7 +9,7 @@ import { registerConfigRoute } from './config-route.js'
 import { createGeoTools } from './geodata.js'
 import { createReverseImageTool } from './reverse-image.js'
 import {
-  LedgerError, addEvidence, addHypothesis, addNextCheck, closeCase, formatLedger,
+  LedgerError, addEvidence, addHypothesis, addNextCheck, addCounterCheck, addMeasurement, closeCase, formatLedger,
   getLedger, openCase, updateEvidence, updateHypothesis,
 } from './ledger.js'
 import {
@@ -232,7 +232,7 @@ async function runLedger(args) {
         claim: args.claim, kind: args.kind, observation: args.observation, scale: args.scale, scope: args.scope,
         context: args.context, reliability: args.reliability, supports: args.supports,
         rejects: args.rejects, source: args.source,
-        diagnosticity: args.diagnosticity, precision: args.precision, rechecked: args.rechecked,
+        diagnosticity: args.diagnosticity, precision: args.precision, legibility: args.legibility, rechecked: args.rechecked,
       })
       const auto = result.createdHypotheses?.length
         ? `\n自动登记了未分层候选：${result.createdHypotheses.join('、')}。请按地理尺度评估它们，必要时用 add_hypothesis / update_hypothesis 标注 level。`
@@ -253,6 +253,18 @@ async function runLedger(args) {
     case 'add_next_check': {
       const result = await addNextCheck({ text: args.text })
       return `${formatLedger(result.case)}\n已登记待验证 ${result.check.id}。`
+    }
+    case 'add_measurement': {
+      const result = await addMeasurement({
+        name: args.name, reference: args.reference, measured: args.measured, conclusion: args.conclusion,
+      })
+      return `${formatLedger(result.case)}\n已登记计量锚点 ${result.measurement.id}。`
+    }
+    case 'add_counter_check': {
+      const result = await addCounterCheck({
+        hypothesis: args.hypothesis ?? args.label, prediction: args.prediction, test: args.test, result: args.result, note: args.note,
+      })
+      return `${formatLedger(result.case)}\n已登记反证检验 ${result.counterCheck.id}（目标 ${result.hypothesis.id}·${result.hypothesis.label}）。`
     }
     case 'close': {
       const outcome = await closeCase({ summary: args.summary, acknowledgeWeak: args.acknowledgeWeak === true })
@@ -278,7 +290,7 @@ async function runLedger(args) {
       return `${formatLedger(outcome.case)}\n\n案件已封存。${weakNote}${timerNote}`
     }
     default:
-      throw new LedgerError(`未知 action “${args.action}”。可用：status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / close`)
+      throw new LedgerError(`未知 action “${args.action}”。可用：status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / add_measurement / add_counter_check / close`)
   }
 }
 
@@ -306,9 +318,9 @@ async function runQuota(args) {
 
 const ledgerTool = makeTool({
   name: 'tuxun_ledger',
-  description: '图寻模式的证据账本（每张图按天存一个案件）。用 action 记录：open 开案并自动占一个每日图片名额；add_hypothesis 登记候选地点（level 写清尺度：宏观/国家、中观/州省、微观/城市地点；coverage 评估该候选国家的随机街景覆盖先验 rich/normal/sparse/rare/unknown，稀疏国家要先怀疑）。add_evidence 把图像观察或资料写成证据：kind 必选 fact=直接看到/读到的观察（须写 observation）｜document=读到原文（须写 source 文章/URL）｜inference=推断｜snippet=仅看摘要｜impression=印象/猜测｜absence=查无结果；只有 fact/document 算硬证据，摘要/印象/推断不能单独把 supported 候选排第一。硬证据若写 supports/rejects，还必须写：diagnosticity=exclusive 排他唯一/“只此地有”｜diagnostic 特征诊断｜frequency 频率/常见｜presence 存在/相容（常见与相容只能用于排序，不能 rejects 一票否决）；precision=country 国家级｜region 州省级｜locality 城市/地点级｜context 背景（背景不能挂票）。fact 若作为锁定证据还应 rechecked=true，表示已对关键细像素做过反证复核（横担/支撑杆/文字/车型等）；未复核会有提醒。update_evidence / update_hypothesis 修正（可改 kind/coverage/诊断性/精度/复核）；add_next_check 登记待验证检查；status 看候选-证据-硬度审计警告；export 导出 JSON；close 封案：有硬度审计警告会被拒并保持计时；结构性问题（分类矛盾/并列首选/硬反对仍 supported/空挂备选等）不能靠 acknowledgeWeak 跳过；若确实只能低置信猜，summary 写明首选、备选、置信度低和缺口并传 acknowledgeWeak=true。先建多候选→取证→区分概率与排他→按证据允许的层级结论。当前是本地文件账本，不等于语义裁判或服务端防篡改审计。',
+  description: '图寻模式的证据账本（每张图按天存一个案件）。用 action 记录：open 开案并自动占一个每日图片名额；add_hypothesis 登记候选地点（level 写清尺度：宏观/国家、中观/州省、微观/城市地点；coverage 评估该候选国家的随机街景覆盖先验 rich/normal/sparse/rare/unknown，稀疏国家要先怀疑）。add_evidence 把图像观察或资料写成证据：kind 必选 fact=直接看到/逐字读到的观察（须写 observation 与 legibility）｜document=读到原文（须写 source 文章/URL）｜inference=推断｜snippet=仅看摘要｜impression=印象/猜测｜absence=查无结果；只有 fact/document 算硬证据，摘要/印象/推断不能单独把 supported 候选排第一。fact 必须写 legibility=clear 可逐字读｜partial 部分模糊｜guess 猜读凭轮廓：只有 clear 可锁案；partial 只能当线索不能单独锁案或标 exclusive；guess 不能挂票须改 impression。硬证据若写 supports/rejects，还必须写：diagnosticity=exclusive 排他唯一/“只此地有”｜diagnostic 特征诊断｜frequency 频率/常见｜presence 存在/相容（常见与相容只能用于排序，不能 rejects 一票否决）；precision=country 国家级｜region 州省级｜locality 城市/地点级｜context 背景（背景不能挂票）。fact 若作为锁定证据还应 rechecked=true，表示已对关键细像素做过反证复核（横担/支撑杆/文字/车型等）；未复核会有提醒。add_measurement（name/reference/measured/conclusion）登记已知尺寸、像素/角度量测与推论，不能只写观感；add_counter_check（hypothesis/prediction/test/result）写明“若在别处哪一处会不同”及实际查证，只有 survived 算经受住反证，refuted 仍标 supported 会阻止封案；未完成 survived 检验或没有任何计量锚点会提醒，不能靠低置信声明悄悄跳过。update_evidence / update_hypothesis 修正（可改 kind/coverage/诊断性/精度/可读性/复核）；add_next_check 登记待验证检查；status 看候选-证据-硬度审计警告；export 导出 JSON；close 封案：有硬度审计警告会被拒并保持计时；结构性问题（分类矛盾/并列首选/硬反对仍 supported/空挂备选等）不能靠 acknowledgeWeak 跳过；若确实只能低置信猜，summary 写明首选、备选、置信度低和缺口并传 acknowledgeWeak=true。先建多候选→取证→定量与反证→按证据允许的层级结论。当前是本地文件账本，不等于语义裁判或服务端防篡改审计。',
   properties: {
-    action: { type: 'string', description: 'status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / close', enum: ['status', 'export', 'open', 'add_hypothesis', 'add_evidence', 'update_evidence', 'update_hypothesis', 'add_next_check', 'close'] },
+    action: { type: 'string', description: 'status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / add_measurement / add_counter_check / close', enum: ['status', 'export', 'open', 'add_hypothesis', 'add_evidence', 'update_evidence', 'update_hypothesis', 'add_next_check', 'add_measurement', 'add_counter_check', 'close'] },
     title: { type: 'string', description: 'open：本张图的短标题' },
     label: { type: 'string', description: '候选标签（add_hypothesis / update_hypothesis / add_evidence 里也可用）' },
     hypothesis: { type: 'string', description: 'update_hypothesis：候选标签或 id' },
@@ -327,11 +339,19 @@ const ledgerTool = makeTool({
     rejects: { type: 'array', items: { type: 'string' }, description: '这条证据反对的候选（id 或 label 列表；也可用逗号分隔字符串）' },
     source: { type: 'string', description: '来源：知识库 slug/标题、URL，或“图像观察”' },
     diagnosticity: { type: 'string', description: '硬证据的诊断性（支持/反对候选时必填）：exclusive=排他/只此地有；diagnostic=特征/诊断性；frequency=频率/常见（如“SP 最常见”，只能排序支持，不能反对）；presence=存在/相容（只能排序支持，不能反对）', enum: ['exclusive', 'diagnostic', 'frequency', 'presence'] },
-    precision: { type: 'string', description: '硬证据的分辨率（支持/反对候选时必填）：country 国家/国别级；region 州/省/地区级；locality 城市/街口/地点级；context 背景条件（气候/土壤/季节/语言等，不得挂支持反对，只能写 observation/context）', enum: ['country', 'region', 'locality', 'context'] },
+    precision: { type: 'string', description: '硬证据的分辨率（支持/反对候选时必填）：country 国家/国别级；region 州/省/地区级；locality 城市/街口/地点级；context 泛背景（气候带/模糊语种印象等，不得挂支持反对）；逐字可读的具体文字按 fact 与 legibility 记，不因“语言”二字一律降为 context', enum: ['country', 'region', 'locality', 'context'] },
+    legibility: { type: 'string', description: '仅 fact：观察的可读性（挂支持/反对时必填）。clear=字符/符号逐字清晰可读，可作锁定；partial=模糊或只读出一部分，只作线索不能单独锁案，且不能标 exclusive；guess=猜读/凭轮廓，不能当事实挂票，应改用 impression', enum: ['clear', 'partial', 'guess'] },
     rechecked: { type: 'boolean', description: '仅 fact：用作锁定证据前，是否已对关键细像素做反证复核（再换角度看一次、区分连接件与支撑杆等）。真的复核后才传 true。' },
     id: { type: 'string', description: 'update_evidence：证据 id（e1、e2…）' },
     evidenceId: { type: 'string', description: 'update_evidence 的另一个参数名，等同 id' },
     text: { type: 'string', description: 'add_next_check：接下来要验证的具体事项' },
+    name: { type: 'string', description: 'add_measurement：计量名称，如“轨距反演相机高度”“天窗三假设求机位”' },
+    reference: { type: 'string', description: 'add_measurement：已知基准与数值；没有可靠基准就别编造' },
+    measured: { type: 'string', description: 'add_measurement：实际量得的像素/比例/角度或推算值，说明误差与假设' },
+    conclusion: { type: 'string', description: 'add_measurement：这个数值支持、削弱或排除什么' },
+    prediction: { type: 'string', description: 'add_counter_check：若首选成立应看到什么；若实际在另一候选，哪一处会不同' },
+    test: { type: 'string', description: 'add_counter_check：实际做了哪种裁剪/对照/工具查询，以及观察到什么' },
+    result: { type: 'string', description: 'add_counter_check：survived=经受住反证｜refuted=首选被推翻/削弱｜inconclusive=无区分力尚无结论', enum: ['survived', 'refuted', 'inconclusive'] },
     summary: { type: 'string', description: 'close：结论摘要' },
     acknowledgeWeak: { type: 'boolean', description: 'close：只有审计警告无法消除、确需低置信封案时才传 true；summary 必须写明首选、备选、置信度低及缺口' },
   },

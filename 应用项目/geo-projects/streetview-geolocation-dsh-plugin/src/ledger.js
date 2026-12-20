@@ -25,9 +25,17 @@ const COVERAGE_LEVELS = {
 const DIAGNOSTICITY_LEVELS = {
   exclusive: '排他/唯一', diagnostic: '特征/诊断性', frequency: '频率/常见', presence: '存在/相容',
 }
+// 直接观察的“可读性”：猜读/仅凭轮廓不能当排他硬证据；部分可读只能作线索，不能单独锁案。
+const LEGIBILITY_LEVELS = { clear: '清晰可逐字读', partial: '部分/模糊', guess: '猜读/凭轮廓' }
 // 证据本身的分辨率；不能拿全国级线索直接锁州/城市。
 const PRECISION_LEVELS = { context: '背景', country: '国家', region: '州/省', locality: '城市/地点' }
 const PRECISION_RANK = { context: 0, country: 1, region: 2, locality: 3 }
+// 反证检验的实际结果；只有经历检验仍成立的首选才不是停留在锚定假设。
+const COUNTER_CHECK_RESULTS = {
+  survived: { label: '经受住反证检验', pass: true },
+  refuted: { label: '反证成立/首选被推翻', pass: false },
+  inconclusive: { label: '无区分力/尚无结论', pass: false },
+}
 
 function text(value) {
   return String(value ?? '').trim()
@@ -129,6 +137,33 @@ function normalizePrecision(value) {
   return aliases[raw]
 }
 
+function normalizeLegibility(value) {
+  const raw = text(value).toLowerCase()
+  if (!raw) return ''
+  const aliases = {
+    clear: 'clear', '清晰': 'clear', '可读': 'clear', '逐字可读': 'clear', readable: 'clear',
+    partial: 'partial', '部分': 'partial', '模糊': 'partial', '部分可读': 'partial', blurry: 'partial',
+    guess: 'guess', '猜读': 'guess', '凭轮廓': 'guess', '推测': 'guess', '仅轮廓': 'guess', unreadable: 'guess',
+  }
+  if (!aliases[raw]) {
+    throw new LedgerError('legibility 只接受 clear / partial / guess（清晰可逐字读/部分模糊/猜读凭轮廓）')
+  }
+  return aliases[raw]
+}
+
+function normalizeCounterCheckResult(value) {
+  const raw = text(value).toLowerCase()
+  const aliases = {
+    survived: 'survived', pass: 'survived', passed: 'survived', '成立': 'survived', '经受住': 'survived', '通过': 'survived',
+    refuted: 'refuted', refute: 'refuted', failed: 'refuted', '被推翻': 'refuted', '推翻': 'refuted', '削弱': 'refuted',
+    inconclusive: 'inconclusive', unclear: 'inconclusive', '无结论': 'inconclusive', '无区分力': 'inconclusive', '不确定': 'inconclusive',
+  }
+  if (!aliases[raw]) {
+    throw new LedgerError('result 只接受 survived / refuted / inconclusive（经受住反证/首选被推翻/尚无区分力）')
+  }
+  return aliases[raw]
+}
+
 function hypothesisRank(h) {
   const raw = text(h?.level).toLowerCase()
   if (/(微观|城市|地点|街口|道路|街道|locality|city|street)/.test(raw)) return 3
@@ -145,6 +180,7 @@ function isDecisiveHardEvidence(e) {
   return EVIDENCE_KINDS[e.kind]?.grade === '硬'
     && ['exclusive', 'diagnostic'].includes(e.diagnosticity)
     && (PRECISION_RANK[e.precision] ?? 0) > 0
+    && (e.kind !== 'fact' || e.legibility === 'clear')
 }
 
 function assertKindEvidence(kind, evidence) {
@@ -160,6 +196,17 @@ function assertEvidenceClassification(e) {
   if (EVIDENCE_KINDS[e.kind]?.grade !== '硬') return
   const directed = (e.supports ?? []).length || (e.rejects ?? []).length
   if (!directed) return
+  if (e.kind === 'fact') {
+    if (!e.legibility) {
+      throw new LedgerError(`事实观察 ${e.id} 必须写 legibility：clear/partial/guess（清晰可逐字读/部分模糊/猜读凭轮廓）；只有 clear 才可锁案`)
+    }
+    if (e.legibility === 'guess') {
+      throw new LedgerError(`${e.id} 的 legibility=guess（猜读/仅凭轮廓）不能当事实证据挂 supports/rejects；请改为 kind=impression 或只把可逐字确认的字符写进事实观察`)
+    }
+    if (e.legibility === 'partial' && e.diagnosticity === 'exclusive') {
+      throw new LedgerError(`${e.id} 只有部分可读（legibility=partial），不能标 exclusive 排他；改为 diagnostic/frequency/presence，或先复核到 clear`)
+    }
+  }
   if (!e.diagnosticity) {
     throw new LedgerError(`硬证据 ${e.id} 必须写 diagnosticity：exclusive/diagnostic/frequency/presence（排他/特征/常见/相容）；常见或相容不能一票否决对手`)
   }
@@ -218,6 +265,11 @@ export function auditLedgerDetailed(c) {
     }
     const directed = (e.supports ?? []).length || (e.rejects ?? []).length
     if (EVIDENCE_KINDS[e.kind]?.grade === '硬' && directed) {
+      if (e.kind === 'fact') {
+        if (!e.legibility) add(false, `事实观察 ${e.id} 未标 legibility（清晰可逐字读/部分模糊/猜读凭轮廓）；旧账请 update_evidence 补 clear/partial/guess。`)
+        else if (e.legibility === 'guess') add(false, `${e.id} 只是猜读/凭轮廓（legibility=guess），不能挂 supports/rejects 当事实；改为 impression 或只保留确定读到的字符。`)
+        else if (e.legibility === 'partial' && e.diagnosticity === 'exclusive') add(false, `${e.id} 仅部分可读却标 exclusive 排他；降为 diagnostic/frequency/presence，或先复核到逐字清晰。`)
+      }
       if (!e.diagnosticity) add(false, `硬证据 ${e.id} 未标 diagnosticity（排他/特征/常见/相容）；旧账请 update_evidence 补齐。`)
       if (!e.precision) add(false, `硬证据 ${e.id} 未标 precision（国家/州省/城市地点/背景）；旧账请 update_evidence 补齐。`)
       else if (e.precision === 'context') add(false, `${e.id} 是背景线索（precision=context），不能挂 supports/rejects；请移出票数。`)
@@ -238,12 +290,19 @@ export function auditLedgerDetailed(c) {
     if (!active) continue
     const sup = evidenceCounts(c, h.id, 'supports')
     const rej = evidenceCounts(c, h.id, 'rejects')
-    if (h.status === 'supported') {
+      if (h.status === 'supported') {
       const rank = hypothesisRank(h)
       const decisiveSupports = c.evidence.filter(e => (e.supports ?? []).includes(h.id) && isDecisiveHardEvidence(e))
+      const unclearDeceive = c.evidence.filter(e => (e.supports ?? []).includes(h.id) && e.kind === 'fact'
+        && ['exclusive', 'diagnostic'].includes(e.diagnosticity) && (PRECISION_RANK[e.precision] ?? 0) > 0
+        && e.legibility !== 'clear' && !(e.legibility === 'guess'))
       if (!sup.hard) add(true, `候选 [${h.id}] ${h.label} 没有硬证据支持（支持项：${formatCounts(sup)}）。不能靠推断/摘要/印象把它排第一；先找能区分的硬字符（货币符号、价格/电话位数、可读机构/品牌、车牌、道路编号、街景车），找不到只能明示低置信。`)
       else if (!sup.decisive) {
-        add(true, `候选 [${h.id}] ${h.label} 只有概率/相容类硬证据（支持项：${formatCounts(sup)}），没有“排他/特征 + 非背景精度”的可锁定证据；常见≠只此一家，不能把概率表述当排他条件，结论只能写低置信首选或候选清单。`)
+        if (unclearDeceive.length) {
+          add(true, `候选 [${h.id}] ${h.label} 的可锁定事实 ${unclearDeceive.map(e => e.id).join('、')} 可读性为${unclearDeceive.map(e => LEGIBILITY_LEVELS[e.legibility] ?? '未标').join('、')}，只能当线索，不能单独锁定或否决；请说明它只支持到哪、还缺什么硬证据，结论至多低置信首选/候选清单。`)
+        } else {
+          add(true, `候选 [${h.id}] ${h.label} 只有概率/相容类硬证据（支持项：${formatCounts(sup)}），没有“排他/特征 + 非背景精度”的可锁定证据；常见≠只此一家，不能把概率表述当排他条件，结论只能写低置信首选或候选清单。`)
+        }
       }
       if (rank > 0 && sup.decisive) {
         const fine = decisiveSupports.filter(e => (PRECISION_RANK[e.precision] ?? 0) >= rank)
@@ -263,6 +322,17 @@ export function auditLedgerDetailed(c) {
       }
       if (cov === 'unknown') {
         add(true, `首选候选 [${h.id}] ${h.label} 尚未评估覆盖先验 coverage；请按知识库/已知覆盖标 rich/normal/sparse/rare；确实不知道才留 unknown 并作为低置信缺口披露。`)
+      }
+      if (!(c.measurements ?? []).length) {
+        add(true, `首选 [${h.id}] ${h.label} 的案件没有任何定量计量锚点（尺度、像素比、透视、朝向或山脊剖面）。只用语义先验、反查或几条地理印象时，不能把结论说成高把握；请先找已知尺寸目标做计量并调用 add_measurement，或明确低置信。`)
+      }
+      const checks = (c.counterChecks ?? []).filter(n => n.hypothesisId === h.id)
+      const failedChecks = checks.filter(n => n.result === 'refuted')
+      if (failedChecks.length) {
+        add(false, `候选 [${h.id}] ${h.label} 的反证检验 ${failedChecks.map(n => n.id).join('、')} 结果为“首选被推翻/削弱”，却仍标 supported；先重评候选、状态与证据，再封案。`)
+      }
+      if (!checks.some(n => n.result === 'survived')) {
+        add(true, `首选 [${h.id}] ${h.label} 没有一项结果为 survived 的针对性反证检验。请用 add_counter_check 写明“若答案是另一候选，画面/数据哪一处会不同”，实际查证并记录结果；否则只能按低置信候选披露。`)
       }
     } else if (h.status === 'uncertain') {
       const total = sup.hard + sup.medium + sup.soft + sup.ungraded + rej.hard + rej.medium + rej.soft + rej.ungraded
@@ -333,6 +403,8 @@ export async function openCase({ title } = {}) {
       hypotheses: [],
       evidence: [],
       nextChecks: [],
+      measurements: [],
+      counterChecks: [],
     }
     state.cases.push(c)
     state.activeCaseId = c.id
@@ -423,6 +495,7 @@ function addEvidenceInState(state, input) {
     source: text(input.source),
     diagnosticity: normalizeDiagnosticity(input.diagnosticity),
     precision: normalizePrecision(input.precision),
+    legibility: normalizeLegibility(input.legibility),
     rechecked: input.rechecked === true,
     createdAt: now,
     updatedAt: now,
@@ -451,6 +524,7 @@ export async function updateEvidence({ id, ...patch } = {}) {
     if (patch.reliability !== undefined) ev.reliability = normalizeReliability(patch.reliability)
     if (patch.diagnosticity !== undefined) ev.diagnosticity = normalizeDiagnosticity(patch.diagnosticity)
     if (patch.precision !== undefined) ev.precision = normalizePrecision(patch.precision)
+    if (patch.legibility !== undefined) ev.legibility = normalizeLegibility(patch.legibility)
     if (patch.rechecked !== undefined) ev.rechecked = patch.rechecked === true
     const added = []
     if (patch.supports !== undefined) {
@@ -508,6 +582,43 @@ export async function addNextCheck({ text: content } = {}) {
   })
 }
 
+/** 记录可复算的尺度/几何计量；不是让文字看起来更专业，而是给结论一个能被反驳的数值锚点。 */
+export async function addMeasurement({ name, reference, measured, conclusion } = {}) {
+  const label = requireText(name, 'name（计量名称，如 轨距反演相机高度）')
+  const known = requireText(reference, 'reference（已知基准及数值，如 米轨轨距 1067 mm；不知道就别编）')
+  const value = requireText(measured, 'measured（实际量到的像素/比例/角度/推算值）')
+  const meaning = requireText(conclusion, 'conclusion（这个数值支持、削弱或排除了什么）')
+  return withState(FILE, INITIAL, state => {
+    const c = activeCase(state)
+    c.measurements ??= []
+    const m = { id: `m${nextCounter(c, 'm')}`, name: label, reference: known, measured: value, conclusion: meaning, createdAt: nowIso() }
+    c.measurements.push(m)
+    c.updatedAt = m.createdAt
+    return { case: c, measurement: m }
+  })
+}
+
+/** 登记一条有竞争解释的预测及其查证结果；仅写“可能是别处”不算完成反证检验。 */
+export async function addCounterCheck({ hypothesis: target, prediction, test: check, result, note } = {}) {
+  const wanted = requireText(target, 'hypothesis（要检验的首选/候选标签或编号）')
+  const predict = requireText(prediction, 'prediction（若是该候选应看到什么；若实际在另一候选，哪一处会不同）')
+  const how = requireText(check, 'test（实际用了什么裁剪/工具/对照，以及观察到了什么）')
+  const verdict = normalizeCounterCheckResult(requireText(result, 'result（survived/refuted/inconclusive）'))
+  return withState(FILE, INITIAL, state => {
+    const c = activeCase(state)
+    const h = c.hypotheses.find(x => x.id.toLowerCase() === wanted.toLowerCase() || x.label.toLowerCase() === wanted.toLowerCase())
+    if (!h) throw new LedgerError(`没有候选 ${wanted}；先 add_hypothesis 登记再对它做反证检验`)
+    c.counterChecks ??= []
+    const v = {
+      id: `v${nextCounter(c, 'v')}`, hypothesisId: h.id, prediction: predict, test: how,
+      result: verdict, note: text(note), createdAt: nowIso(),
+    }
+    c.counterChecks.push(v)
+    c.updatedAt = v.createdAt
+    return { case: c, counterCheck: v, hypothesis: h }
+  })
+}
+
 export function formatLedger(c) {
   if (!c) return '图寻证据账本：还没有打开推断案。先调用 tuxun_ledger action="open" title="图片/线索简述"。'
   const lines = [`图寻证据账本｜${c.title}（${c.id}，${c.status}）`]
@@ -534,6 +645,7 @@ export function formatLedger(c) {
         e.reliability ? `可靠度 ${e.reliability}` : '', e.scale || '', e.scope ? `适用范围：${e.scope}` : '',
         e.diagnosticity ? `诊断性 ${DIAGNOSTICITY_LEVELS[e.diagnosticity]}` : '',
         e.precision ? `精度 ${PRECISION_LEVELS[e.precision]}` : '',
+        e.kind === 'fact' ? (e.legibility ? `可读性 ${LEGIBILITY_LEVELS[e.legibility]}` : '可读性未标') : '',
         e.kind === 'fact' ? (e.rechecked ? '关键观察已复核' : '关键观察未标复核') : '',
       ].filter(Boolean)
       if (meta.length) lines.push(`    ${meta.join('｜')}`)
@@ -545,6 +657,17 @@ export function formatLedger(c) {
   if (c.nextChecks?.length) {
     lines.push(`待确认（${c.nextChecks.length}）：`)
     for (const n of c.nextChecks) lines.push(`- ${n.done ? '✓' : '○'} ${n.text}`)
+  }
+  if (c.measurements?.length) {
+    lines.push(`计量锚点（${c.measurements.length}）：`)
+    for (const m of c.measurements) lines.push(`- [${m.id}] ${m.name}｜基准：${m.reference}｜量得：${m.measured}｜结论：${m.conclusion}`)
+  }
+  if (c.counterChecks?.length) {
+    lines.push(`反证检验（${c.counterChecks.length}）：`)
+    for (const n of c.counterChecks) {
+      const target = hypById.get(n.hypothesisId)?.label ?? n.hypothesisId
+      lines.push(`- [${n.id}] 目标 ${target}｜${COUNTER_CHECK_RESULTS[n.result]?.label ?? n.result}｜预测：${n.prediction}｜查证：${n.test}${n.note ? `｜备注：${n.note}` : ''}`)
+    }
   }
   const warnings = auditLedger(c)
   if (warnings.length) {
