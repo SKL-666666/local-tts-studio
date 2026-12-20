@@ -1,6 +1,6 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.17.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.18.0`。它提供：
 
 1. **「图寻模式」Agent 预设**：只做街景定位分析的提示词，不写代码、不跑工程任务；先观察、先大后小、查知识库、记录证据、诚实表达把握度。
 2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
@@ -11,7 +11,8 @@
 7. **真实外部地理数据工具（0.6.0 新增，0.9.0 增强）**：模型可直接调用 `tuxun_geocode`（地名↔坐标/行政区）、`tuxun_roads`（Overpass 路网；0.9.0 起同时返回每条路最近路段的轴线走向 0–359°/正北顺时针及最近点距离，用于与截图路口几何匹配）、`tuxun_terrain`（高程网格/坡度；可从矩阵自算山脊仰角轮廓）、`tuxun_satellite`（卫星影像裁片存本地图路径）、`tuxun_streetview`（KartaView 众包街景照片）；工具内部联网前自动登记配额，卫星/街景下载后用图像读取工具看图。不填 Key 即可用；另新增 **`tuxun_reverse_image`（0.10.0）**：对本地裁剪图做百度识图反查，返回识别出的实体/主题、相同或近同图源标题+链接、相似图片所在页面；自动预占 `reverse_image` 配额。它用本机无头 Chrome/Edge 现场生成百度 ACS 令牌后直接上传图片，不通过浏览器上传；Mapillary（需 token）仍未接入。图搜结果只是线索（可能被搬运、广告或错配），必须先写清假设再用于查证。
    - **0.16.0 自动裁切放大与主动几何**：新增本地工具 `tuxun_image_view`（`region=auto` 自动给四角重叠裁片+中心放大；可指定区域/比例重裁、enhance 只用于辨字）。`tuxun_satellite`、`tuxun_streetview` 保存原图后自动生成同款裁片并在返回中列出路径；用本机 Python+Pillow，不上传不联网，处理失败只显示「自动裁切放大不可用」不影响原图。路网工具可传 `observedAxes` 自动比较无向路轴匹配分；地形工具自动输出八方位最大仰角/最高采样点，并可传 `eyeHeightM`。提示词要求把这种正向预测提前写出来，并与反方预测/实测结果核对。
    - **0.9.0 工具实战方法**：系统提示词和工具说明写清四类数据的用法与判定标准——路网把截图路口走向/岔路拓扑与工具返回轴线比较；卫星用于核对城镇形态、桥/河、建筑与院落布局（必须先读图）；地形用于把高程矩阵按相对中心方位与距离换算为仰角轮廓；街景只在前几步把候选缩到具体路口/街段后作最终确认。强调先写可证伪预测、再查询、写回账本；禁止拿几个候选城镇各跑一遍后把“有路/有山/查询成功”当成定位证据。
-8. **服务 Key 自动通道（0.8.0 更新）**：左侧「图寻参数」里可填写百度全景 AK、KartaView Access Token、TomTom API Key、OpenTopography API Key，每个输入框下方都有官方获取链接。不填任何 Key 时照旧自动走免 Key 通道。填了 Key 就直接优先用 Key 主源（百度全景限中国大陆坐标优先，KartaView Token 全球优先，TomTom 卫星优先，OpenTopography COP30 30 米地形优先，地形主源半径限 ≤10 km）；Key 通道本地配额闸门未放行或请求失败时，自动回退对应免 Key 通道并在结果中说明。Key 只存本机 `data/provider-keys.json`（已忽略 Git，权限 0600，GET 不回传明文），也支持环境变量 `DSH_TUXUN_BAIDU_AK`、`DSH_TUXUN_KARTAVIEW_TOKEN`、`DSH_TUXUN_TOMTOM_KEY`、`DSH_TUXUN_OPEN_TOPO_KEY`（环境变量优先）。**路网 Key 主源仍未接入**；`tuxun_roads` 目前只有 Overpass 免 Key 通道。**Esri World Imagery 已接入**（`tuxun_satellite` 免 Key 备选）；**OpenTopography 已接入 Key 主源**；**Copernicus GLO-30 Public（AWS S3 COG）尚未接入**，当前只通过 OpenTopography 的 COP30 或 Open-Meteo 间接使用 Copernicus DEM 数据。
+8. **简版参数面板、每题工具调用上限与自定义补充提示词（0.18.0）**：左侧栏「图寻参数」默认只显示常用模式（快速 / 标准 / 深挖 / 长考）、每题时长上限、每题工具调用上限（默认 40 次，1–500）与自定义补充提示词（≤4000 字）；其他配额、服务开关和 Key 收进「高级设置」。每题到点或工具调用到限后，`tools/pre-execute` 会直接拒绝新工具执行（账本与配额查看豁免），模型必须用现有证据收束；自定义补充提示词经 `systemPrompt` 动态段附在末尾，修改保存后下一条模型请求即生效。详见下方「可调参数与每题限制」。
+9. **服务 Key 自动通道（0.8.0 更新）**：左侧「图寻参数」里可填写百度全景 AK、KartaView Access Token、TomTom API Key、OpenTopography API Key，每个输入框下方都有官方获取链接。不填任何 Key 时照旧自动走免 Key 通道。填了 Key 就直接优先用 Key 主源（百度全景限中国大陆坐标优先，KartaView Token 全球优先，TomTom 卫星优先，OpenTopography COP30 30 米地形优先，地形主源半径限 ≤10 km）；Key 通道本地配额闸门未放行或请求失败时，自动回退对应免 Key 通道并在结果中说明。Key 只存本机 `data/provider-keys.json`（已忽略 Git，权限 0600，GET 不回传明文），也支持环境变量 `DSH_TUXUN_BAIDU_AK`、`DSH_TUXUN_KARTAVIEW_TOKEN`、`DSH_TUXUN_TOMTOM_KEY`、`DSH_TUXUN_OPEN_TOPO_KEY`（环境变量优先）。**路网 Key 主源仍未接入**；`tuxun_roads` 目前只有 Overpass 免 Key 通道。**Esri World Imagery 已接入**（`tuxun_satellite` 免 Key 备选）；**OpenTopography 已接入 Key 主源**；**Copernicus GLO-30 Public（AWS S3 COG）尚未接入**，当前只通过 OpenTopography 的 COP30 或 Open-Meteo 间接使用 Copernicus DEM 数据。
 
 > 目录：`streetview-geolocation-dsh-plugin`（街景地理定位 DSH 插件版）  
 > 姊妹项目：`../streetview-geolocation-model`（街景地理定位 Model 版）
@@ -22,6 +23,13 @@
 - **`tuxun_measure` 本地几何计算器**：不联网不扣配额；支持 `distance`（物宽/视场反推距离）、`size`（距离×视角反推尺寸）、`angle`（像素/焦距换算视角）、`shadow`（影长比→太阳高度角）、`bearing`（航向＋相对偏角→绝对方位）。用于车牌/标志/电线杆间距、影长判定南北半球和太阳高度等相对可靠的线索；没有测量依据时它会明确报无法执行。
 - **`tuxun_landmarks` 地标候选核对**：只读检索 Wikimedia Wikipedia（默认英文；可换语言）或 Wikimedia Commons 的周边条目/文件，返回标题、距离、摘要、坐标、缩略图和来源链接；自动预占 `other` 配额 1 次，参数错误不预占，失败也不退额度。它是“找候选”的旁证，不能直接当作画面中地标已匹配；仍需与画面可读特征二次核对，证据入账。
 - **提示词中的使用边界**：先算几何和尺度再选工具；地标输出只用于提出下一步核查，不因名称相似就挂硬证据。`subagent` 仅在当前会话工具清单确实出现时可用，否则按单代理流程继续。
+
+## 可调参数与每题限制（0.18.0）
+
+- **左侧栏简版面板**：重启 DSH 后打开「图寻参数」，默认只展示四块：**常用模式**（快速 5 分钟 / 15 次 / 每日 120 分钟；标准 15 / 40 / 180；深挖 30 / 90 / 360；长考 60 / 180 / 720）、**每题时长上限**（1–240 分钟）、**每题工具调用上限**（1–500，默认 40 次）与**自定义补充提示词**（最多 4000 字）。填充模式会同步设置单图/每日时间、工具次数、提醒阈值 80% 与到点闸门开启；点「保存并立即生效」才写入。模式的「每题次数」指整张图完成定位的全部模型工具调用，不是每题按天；每张图仍是每天 10 张图片任务中的一题。不改每日图片数、每服务每日上限、每图比例、服务开关或 Key。
+- **工具层硬拦截**：插件在「图寻模式」实例上注册 `tools/pre-execute`。开案后，除 `tuxun_ledger`（证据账本/封案）与 `tuxun_quota`（配额查看）外，任何工具真正执行前都计数一次；达到每题工具调用上限，或 `enforceTimeBudget: true` 下当前图片/今日墙钟时间到点，就返回 `deny` 并附收束提示，不进入工具执行。尚未开案时放行且不计次；账本与配额查看始终豁免，便于到限后整理与封案。每次 `tuxun_quota status` 的时间预算会显示 `toolCallsUsed / toolCallLimit / toolCallsRemaining`。这是工具调用层限制，不中断已经开始的工具请求；一次 `web_search` 记 1 次，与搜索服务内部额度次数分开。
+- **自定义补充提示词动态生效**：保存后可读取策略的 `customPrompt`（自动去除首尾空白）；系统提示组装时插件读取并附上独立动态段 `tuxun:user-supplement`（`order: 10300`、`interpolate: false`），放在末尾。清空并保存后该段返回空；已开始生成的回复不会改写，通常从下一条模型请求起生效。补充要求受现有预算/取证规则约束，不能绕过配额、证据账本与真实性要求；提示词中不会写死用户自己的内容。
+- **高级设置入口**：简版面板底部「高级设置与用量」打开完整 `ConfigPage`（可返回），保留每日图片上限、时区、每图比例、提醒阈值、到点闸门、每服务每日上限/启停、备注与四个服务 Key。普通版表单的保存请求会携带现有完整策略字段；策略文件仍是 `data/quota-policy.json`（新字段 `toolCallLimit`、`customPrompt`）。
 
 ## 自动裁切放大与主动几何（0.16.0）
 
@@ -61,11 +69,11 @@
 
 重启 DSH 后，全局左侧栏会出现 **「图寻参数」**（带指南针图标），任何模式下都能看到；点击后面板在主区域打开，页面会从 `GET /plugins/dsh-tuxun-knowledge/config` 读取当前策略和今日状态：
 
-- 可改：每日图片任务上限、时区（IANA，如 `Asia/Shanghai`）、每图每服务额度比例（界面填百分比，如 `10` 表示 10%）、单图时间预算（默认 15 分钟，1–240）、每日累计时间预算（默认 180 分钟，1–1440）、提醒阈值（默认 80%，50–100）、到点后是否暂停新的外部查询（默认开启）、各服务是否启用与每日上限（如 `satellite`、`streetview`、`web_search`），以及备注。
+- 简版可改：常用模式、单图时间预算（默认 15 分钟，1–240）、每题工具调用上限（默认 40 次，1–500）和自定义补充提示词。要改每日图片任务上限、时区（IANA，如 `Asia/Shanghai`）、每图每服务额度比例（界面填百分比，如 `10` 表示 10%）、每日累计时间预算（默认 180 分钟，1–1440）、提醒阈值（默认 80%，50–100）、到点后是否暂停新的外部查询（默认开启）、各服务是否启用与每日上限（如 `satellite`、`streetview`、`web_search`）、备注和 Key，点底部「高级设置与用量」进入完整页；两页共用同一份草稿保存请求，保存后原子写回。
 - 「保存并立即生效」会把表单校验为数字后 `POST` 到同一路由；Host 端再次校验并原子替换 `data/quota-policy.json`，非法值返回 400 且不覆盖旧文件。保存只改本地预算策略，不改任何服务商的真实额度。
 - 页面同时显示：今日图片任务及上限、当前图片标题/编号、各服务今日已用/上限、每图上限和当前图片的额外批准量、今日累计/本图已用时间，以及停用标记。「刷新」重新取状态，「恢复为已保存值」放弃未保存编辑。
 - 时间按**墙钟**从开案到封案累计（暂停聊天也算）；离开当前图请 `tuxun_ledger close`（或 `tuxun_quota finish_image`），否则计时继续。到点并开启闸门时，`tuxun_quota acquire` 返回 `per_image_time_exhausted` / `daily_time_exhausted` 并拒绝，不扣额度；关闭闸门则只在工具结果中提醒收束。时间预算不会中断已发出的请求或模型生成。
-- 面板由 `client.js` 通过 DSH 的 `sidebar.panellist` 与 `main` 槽位注册，`config-route.js` 由 Host 通过 `webServer.register` 注册同源路由，鉴权沿用 DSH 会话。如果重启后仍看不到入口，先刷新客户端，再检查插件管理里 `dsh-tuxun-knowledge` 是否为 0.14.0、enabled，并确认已完全退出再启动 DSH（包括托盘进程）。
+- 面板由 `client.js` 通过 DSH 的 `sidebar.panellist` 与 `main` 槽位注册，`config-route.js` 由 Host 通过 `webServer.register` 注册同源路由，鉴权沿用 DSH 会话。如果重启后仍看不到入口，先刷新客户端，再检查插件管理里 `dsh-tuxun-knowledge` 是否为 0.18.0、enabled，并确认已完全退出再启动 DSH（包括托盘进程）。
 
 ### 不选模式也能秒查：`/tuxun`
 
@@ -112,6 +120,7 @@
 - 每天最多 **10 张图片任务**（时区 Asia/Shanghai）。
 - 每个外部服务本地默认预算 **500 次/日**，每张图最多用当日额度的 **10% → 50 次**。
 - **时间预算**：单图默认 **15 分钟**、每日累计默认 **180 分钟**（`Asia/Shanghai` 日界），从开案到封案的墙钟时间；默认到 80% 在工具结果中提醒，到点且 `enforceTimeBudget: true` 时拒绝新的 acquire（不扣额度）。关闭 `enforceTimeBudget` 只提醒；可在面板调分钟数/阈值。
+- **每题工具调用上限**：默认 **40 次**（`toolCallLimit`，1–500）。开案后除 `tuxun_ledger` 与 `tuxun_quota` 外，每个真正发起的工具调用计 1 次；达到上限或（开启闸门时）时间预算到点，`tools/pre-execute` 在工具执行前直接拒绝。账本与配额查看不计次且不被拦，到限后应据此收束、封案。可用简版面板的模式或「每题工具调用上限」调整。
 - **服务开关**：每个服务有 `enabled`（默认 true）；停用后 `acquire` 返回 `service_disabled`，不扣额度也不占图片任务。空白未填过的面板字段会保留默认值/校验报错，不会静默变成 0。
 - 服务名：`geocode`（地名/坐标互查）、`satellite`（卫星/航拍）、`streetview`（街景/全景）、`road`（路网/矢量瓦片）、`terrain`（高程/地形）、`reverse_image`（以图搜图）、`web_search`（联网搜索/抓取）、`other`。五个数据工具和 `tuxun_reverse_image` 调用时自动 acquire 对应服务 1 次；内置 `web_search`/`web_fetch` 仍由模型手动 acquire `web_search`。
 - 实际免费 Key 的额度与默认 500 不同时：注册后把对应服务的 `dailyLimit` 改成真实每日免费额度，重启插件。单图上限自动按 `floor(dailyLimit × perImageFraction)` 计算。
@@ -124,7 +133,7 @@
 4. 被拒 `approval_required`（超单图上限）或 `daily_limit_exhausted`（超当日总额）→ 停下向用户说明并取得明确同意；只有用户同意后可 `approve`（`note` 记下用户同意的原话），再 acquire。模型不得自行 approve。
 5. `status` 可随时看用量；每日 0 点（Asia/Shanghai）自动重置。
 
-**这是本地、工具层的协作式闸门**：不会拦截模型绕过 `tuxun_quota` 直接调用内置 `web_search`/`web_fetch` 或自己写脚本发 HTTP，也不是 API 服务端配额或防篡改审计。提示词已明确要求先 acquire，自检验证了闸门逻辑与文件落盘；不要把它当作系统级强制计费。
+**这是本地、工具层的协作式闸门**：每题工具调用次数与时间到点由 `tools/pre-execute` 在工具执行层拒绝新调用；但单次服务额度的预占仍需模型先调 `tuxun_quota acquire`（内置 `web_search`/`web_fetch` 仍靠工作流手动登记，不经过 `acquire` 就不会被服务预算拦），模型自己写脚本发 HTTP 也无法被拦截；`approve` 也只是本地记录。它不是 API 服务端配额、计费或防篡改审计。提示词已明确要求先 acquire；自检验证闸门逻辑、钩子与文件落盘，不把它当系统级强制计费。
 
 ## 证据硬度审计（0.14.0）
 

@@ -107,10 +107,12 @@ window.__ModuleLoader__.load({
         dailyImageLimit: String(policy?.dailyImageLimit ?? ''),
         perImagePercent: Number.isFinite(percent) ? String(Number(percent.toFixed(4))) : '',
         perImageTimeMinutes: String(policy?.perImageTimeMinutes ?? 15),
+        toolCallLimit: String(policy?.toolCallLimit ?? 40),
         dailyTimeMinutes: String(policy?.dailyTimeMinutes ?? 180),
         timeWarnPercent: String(policy?.timeWarnPercent ?? 80),
         enforceTimeBudget: policy?.enforceTimeBudget !== false,
         note: String(policy?.note ?? ''),
+        customPrompt: String(policy?.customPrompt ?? ''),
         services,
       }
     }
@@ -130,10 +132,12 @@ window.__ModuleLoader__.load({
         dailyImageLimit: Number(draft.dailyImageLimit),
         perImageFraction: Number(draft.perImagePercent) / 100,
         perImageTimeMinutes: Number(draft.perImageTimeMinutes),
+        toolCallLimit: Number(draft.toolCallLimit),
         dailyTimeMinutes: Number(draft.dailyTimeMinutes),
         timeWarnPercent: Number(draft.timeWarnPercent),
         enforceTimeBudget: Boolean(draft.enforceTimeBudget),
         note: String(draft.note ?? ''),
+        customPrompt: String(draft.customPrompt ?? ''),
         services,
       }
     }
@@ -184,6 +188,20 @@ window.__ModuleLoader__.load({
 .txp-note{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px}
 .txp-key-link{display:inline-block;width:fit-content;font-size:12px;color:var(--dsw-alias-brand-primary);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .txp-foot{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.txp-modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.txp-mode{font:inherit;text-align:left;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-1));border:1px solid var(--dsw-alias-border-l2);border-radius:11px;padding:11px 12px;cursor:pointer;display:flex;flex-direction:column;gap:4px}
+.txp-mode:hover{border-color:var(--dsw-alias-brand-primary)}
+.txp-mode.active{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 13%,var(--dsw-alias-bg-layer-2));box-shadow:0 0 0 1px var(--dsw-alias-brand-primary) inset}
+.txp-mode-name{font-size:14px;font-weight:650}
+.txp-mode-desc{font-size:12px;line-height:1.45;color:var(--dsw-alias-label-secondary)}
+.txp-details{margin-top:14px;border:1px solid var(--dsw-alias-border-l2);border-radius:13px;background:var(--dsw-alias-bg-layer-2)}
+.txp-details>summary{cursor:pointer;padding:13px 16px;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);list-style-position:inside}
+.txp-details[open]>summary{border-bottom:1px solid var(--dsw-alias-border-l1)}
+.txp-details-body{padding:14px 16px}
+.txp-details-body .txp-card{margin-top:12px}
+.txp-details-body .txp-card:first-child{margin-top:0}
+.txp-prompt{min-height:128px;resize:vertical;line-height:1.6}
+.txp-pill{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:99px;font-size:11px;font-weight:600;color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);vertical-align:middle}
 @media(max-width:520px){.txp-wrap{padding:16px 12px 56px}.txp-title{font-size:19px}.txp-card{padding:13px}}
 `
 
@@ -250,6 +268,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'txp-stat-value', style: { fontSize: '17px' } }, minutesText(tb.dailyUsedSeconds) + ' / ' + tb.dailyMinutes + ' 分钟'),
             h('div', { className: 'txp-stat-note' },
               '本图 ' + (tb.active ? minutesText(tb.perImageUsedSeconds) + ' / ' + tb.perImageMinutes + ' 分钟' : '未计时') +
+              (tb.active ? ' · 工具 ' + (tb.toolCallsUsed ?? 0) + ' / ' + (tb.toolCallLimit ?? '—') + ' 次' : '') +
               ' · 提醒 ' + tb.warnPercent + '% · ' + (tb.enforce ? '到点暂停外部查询' : '仅提醒'),
             ),
           ) : null,
@@ -280,7 +299,209 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ConfigPage({ onBack }) {
+    const MODE_PRESETS = [
+      { id: 'quick', name: '快速', desc: '5 分钟 · 15 次工具调用', values: { perImageTimeMinutes: 5, toolCallLimit: 15, dailyTimeMinutes: 120 } },
+      { id: 'standard', name: '标准', desc: '15 分钟 · 40 次工具调用', values: { perImageTimeMinutes: 15, toolCallLimit: 40, dailyTimeMinutes: 180 } },
+      { id: 'deep', name: '深挖', desc: '30 分钟 · 90 次工具调用', values: { perImageTimeMinutes: 30, toolCallLimit: 90, dailyTimeMinutes: 360 } },
+      { id: 'marathon', name: '长考', desc: '60 分钟 · 180 次工具调用', values: { perImageTimeMinutes: 60, toolCallLimit: 180, dailyTimeMinutes: 720 } },
+    ]
+
+    function activeModeOf(draft) {
+      if (!draft) return null
+      return MODE_PRESETS.find((preset) =>
+        Number(draft.perImageTimeMinutes) === preset.values.perImageTimeMinutes &&
+        Number(draft.toolCallLimit) === preset.values.toolCallLimit &&
+        Number(draft.dailyTimeMinutes) === preset.values.dailyTimeMinutes,
+      ) ?? null
+    }
+
+    // 简版设置页：只露每题时长、工具调用上限、常用模式与自定义补充提示词；完整配额/Key 收进「高级设置」。
+    function SimpleConfigPage({ onBack }) {
+      const [policy, setPolicy] = useState(null)
+      const [status, setStatus] = useState(null)
+      const [draft, setDraft] = useState(null)
+      const [keyDraft, setKeyDraft] = useState({})
+      const [loading, setLoading] = useState(true)
+      const [saving, setSaving] = useState(false)
+      const [error, setError] = useState('')
+      const [notice, setNotice] = useState('')
+      const [showAdvanced, setShowAdvanced] = useState(false)
+
+      const applyResponse = useCallback((json) => {
+        setPolicy(json.policy)
+        setStatus(json.status)
+        setDraft(makeDraft(json.policy))
+        setKeyDraft({})
+      }, [])
+
+      const refresh = useCallback(() => {
+        setLoading(true)
+        setError('')
+        setNotice('')
+        return requestJson('GET')
+          .then((json) => { applyResponse(json) })
+          .catch((err) => setError(String(err?.message ?? err)))
+          .finally(() => setLoading(false))
+      }, [applyResponse])
+
+      useEffect(() => { refresh() }, [refresh])
+
+      const save = useCallback(() => {
+        if (!policy || !draft || saving) return
+        setSaving(true)
+        setError('')
+        setNotice('')
+        const payload = buildPolicy(policy, draft)
+        const keyChanges = {}
+        for (const field of KEY_FIELDS) {
+          const value = String(keyDraft[field.name] ?? '').trim()
+          if (value) keyChanges[field.name] = value
+        }
+        if (Object.keys(keyChanges).length) payload.keys = keyChanges
+        requestJson('POST', payload)
+          .then((json) => {
+            applyResponse(json)
+            setNotice('已保存并立即生效：下一次工具调用即按新上限执行。')
+          })
+          .catch((err) => setError(String(err?.message ?? err)))
+          .finally(() => setSaving(false))
+      }, [policy, draft, keyDraft, saving, applyResponse])
+
+      const reset = useCallback(() => {
+        if (!policy) return
+        setDraft(makeDraft(policy))
+        setError('')
+        setNotice('已恢复为上次保存的参数。')
+      }, [policy])
+
+      const setField = (key) => (value) => setDraft((prev) => ({ ...prev, [key]: value }))
+      const applyMode = (preset) => {
+        setDraft((prev) => ({
+          ...prev,
+          perImageTimeMinutes: String(preset.values.perImageTimeMinutes),
+          toolCallLimit: String(preset.values.toolCallLimit),
+          dailyTimeMinutes: String(preset.values.dailyTimeMinutes),
+          timeWarnPercent: '80',
+          enforceTimeBudget: true,
+        }))
+        setError('')
+        setNotice('已套用「' + preset.name + '」模式；点击下方「保存并立即生效」后生效。')
+      }
+
+      if (showAdvanced) {
+        return h(ConfigPage, { onBack: () => setShowAdvanced(false), backLabel: '← 返回图寻参数' })
+      }
+
+      const activeMode = activeModeOf(draft)
+      return h(
+        'div',
+        { className: 'txp-root' },
+        h('style', null, CSS),
+        h(
+          'div',
+          { className: 'txp-wrap' },
+          h(
+            'header',
+            { className: 'txp-head' },
+            h(
+              'div',
+              null,
+              h('h1', { className: 'txp-title' }, '图寻参数'),
+              h('p', { className: 'txp-sub' }, '每题时长、工具调用上限、常用模式与补充提示词；保存后立即生效。'),
+            ),
+            h(
+              'div',
+              { className: 'txp-actions' },
+              typeof onBack === 'function' ? h('button', { type: 'button', className: 'txp-btn', onClick: onBack }, '← 返回会话') : null,
+              h('button', { type: 'button', className: 'txp-btn', onClick: refresh, disabled: loading || saving }, loading ? '读取中…' : '刷新'),
+            ),
+          ),
+          error ? h('div', { className: 'txp-alert error', role: 'alert' }, error) : null,
+          notice ? h('div', { className: 'txp-alert ok', role: 'status' }, notice) : null,
+          draft && policy
+            ? h(
+                'form',
+                { onSubmit: (event) => { event.preventDefault(); save() } },
+                h(
+                  'section',
+                  { className: 'txp-card' },
+                  h('div', { className: 'txp-card-head' },
+                    h('h2', { className: 'txp-card-title' }, '常用模式'),
+                    h('span', { className: 'txp-muted' }, activeMode ? '当前：' + activeMode.name : '当前：自定义'),
+                  ),
+                  h(
+                    'div',
+                    { className: 'txp-modes' },
+                    ...MODE_PRESETS.map((preset) => h(
+                      'button',
+                      {
+                        key: preset.id, type: 'button',
+                        className: 'txp-mode' + (activeMode?.id === preset.id ? ' active' : ''),
+                        'aria-pressed': activeMode?.id === preset.id,
+                        onClick: () => applyMode(preset),
+                      },
+                      h('span', { className: 'txp-mode-name' }, preset.name + (activeMode?.id === preset.id ? ' ✓' : '')),
+                      h('span', { className: 'txp-mode-desc' }, preset.desc),
+                    )),
+                  ),
+                  h('p', { className: 'txp-note', style: { marginTop: '10px' } },
+                    '模式同时设置每题时长、工具调用上限、每日时间预算和到点停止；不改每日图片数、服务额度或 Key。',
+                  ),
+                ),
+                h(
+                  'section',
+                  { className: 'txp-card' },
+                  h('div', { className: 'txp-card-head' },
+                    h('h2', { className: 'txp-card-title' }, '每题限制'),
+                    h('span', { className: 'txp-muted' }, '硬上限 · 到点/到限后模型必须收束作答'),
+                  ),
+                  h(
+                    'div',
+                    { className: 'txp-grid' },
+                    h(NumField, {
+                      label: '每题时长上限（分钟）', value: draft.perImageTimeMinutes, min: 1, max: 240, step: 1,
+                      onChange: setField('perImageTimeMinutes'), hint: '开案到封案的墙钟时间；到点后停止新的工具调用，提醒模型用现有证据作答。',
+                    }),
+                    h(NumField, {
+                      label: '每题工具调用上限（次）', value: draft.toolCallLimit, min: 1, max: 500, step: 1,
+                      onChange: setField('toolCallLimit'), hint: '联网搜索、读图、知识库、地理数据等都计次；账本与配额查看不计次。',
+                    }),
+                  ),
+                ),
+                h(
+                  'section',
+                  { className: 'txp-card' },
+                  h('div', { className: 'txp-card-head' },
+                    h('h2', { className: 'txp-card-title' }, '自定义补充提示词'),
+                    h('span', { className: 'txp-muted' }, '可选 · 每次组装系统提示时动态附在末尾'),
+                  ),
+                  h('textarea', {
+                    className: 'txp-input txp-prompt', rows: 5, maxLength: 4000,
+                    value: draft.customPrompt ?? '',
+                    placeholder: '例如：优先检查文字与道路标线；不确定时多查卫星图和地形；回答简洁，先给结论再列证据；避免只凭建筑风格判断……',
+                    onChange: (event) => setField('customPrompt')(event.target.value),
+                  }),
+                  h('p', { className: 'txp-note', style: { marginTop: '7px' } },
+                    (draft.customPrompt ?? '').length + ' / 4000 字。补充要求不能绕过预算上限、证据账本规则和事实真实性；修改保存后从下一条模型请求起生效。',
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'txp-foot', style: { alignItems: 'center' } },
+                  h('button', { type: 'submit', className: 'txp-btn primary', disabled: saving || loading }, saving ? '保存中…' : '保存并立即生效'),
+                  h('button', { type: 'button', className: 'txp-btn', onClick: reset, disabled: saving || loading }, '恢复为已保存值'),
+                  h('button', { type: 'button', className: 'txp-btn', onClick: () => setShowAdvanced(true) }, '高级设置与用量'),
+                ),
+                h('p', { className: 'txp-note', style: { marginTop: '10px' } },
+                  '时间与工具调用次数都是本地工具层限制；每题从开案（tuxun_ledger open_case 或首次外部配额）到封案计时计数。',
+                ),
+              )
+            : h('div', { className: 'txp-card' }, h('span', { className: 'txp-muted' }, loading ? '正在读取参数…' : '没有可编辑的参数')),
+        ),
+      )
+    }
+
+    function ConfigPage({ onBack, backLabel = '← 返回会话' }) {
       const [policy, setPolicy] = useState(null)
       const [status, setStatus] = useState(null)
       const [draft, setDraft] = useState(null)
@@ -363,13 +584,13 @@ window.__ModuleLoader__.load({
             h(
               'div',
               null,
-              h('h1', { className: 'txp-title' }, '图寻参数'),
-              h('p', { className: 'txp-sub' }, '调整每日图片任务、时间预算、闸门、各服务额度与可选的服务 Key；保存后立即写入本机配置，下一次工具调用生效。'),
+              h('h1', { className: 'txp-title' }, '图寻参数 · 高级设置'),
+              h('p', { className: 'txp-sub' }, '调整每日图片任务、每日时间预算、闸门、各服务额度与可选的服务 Key；保存后立即写入本机配置，下一次工具调用生效。'),
             ),
             h(
               'div',
               { className: 'txp-actions' },
-              typeof onBack === 'function' ? h('button', { type: 'button', className: 'txp-btn', onClick: onBack }, '← 返回会话') : null,
+              typeof onBack === 'function' ? h('button', { type: 'button', className: 'txp-btn', onClick: onBack }, backLabel) : null,
               h('button', { type: 'button', className: 'txp-btn', onClick: refresh, disabled: loading || saving }, loading ? '读取中…' : '刷新'),
             ),
           ),
@@ -830,7 +1051,7 @@ window.__ModuleLoader__.load({
         slots.register({ name: 'sidebar.panellist', id: MAP_PANEL_ID, order: 13, label: '图寻地图' }, MapIcon),
       )
       slots.inject('main', () =>
-        slots.register({ name: 'main', key: PANEL_ID }, () => h(ConfigPage, { onBack: back })),
+        slots.register({ name: 'main', key: PANEL_ID }, () => h(SimpleConfigPage, { onBack: back })),
       )
       slots.inject('main', () =>
         slots.register({ name: 'main', key: MAP_PANEL_ID }, () => h(MapPage, { onBack: back, onDock: dock })),

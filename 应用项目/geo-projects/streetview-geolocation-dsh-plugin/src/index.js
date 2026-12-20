@@ -16,8 +16,9 @@ import {
   getLedger, openCase, updateEvidence, updateHypothesis,
 } from './ledger.js'
 import {
-  QuotaError, acquireQuota, approveQuota, currentTimeNotice, finishImage, formatAcquireResult,
-  formatApproveResult, formatFinishResult, formatQuotaStatus, formatStartResult, getQuotaStatus, startImage,
+  QuotaError, acquireQuota, approveQuota, checkToolCallBudget, currentTimeNotice, finishImage, formatAcquireResult,
+  formatApproveResult, formatFinishResult, formatQuotaStatus, formatStartResult, formatToolBudgetDenial,
+  getQuotaStatus, readSupplementPrompt, startImage,
 } from './quota.js'
 
 export const name = 'dsh-tuxun-knowledge'
@@ -380,7 +381,7 @@ const ledgerTool = makeTool({
 
 const quotaTool = makeTool({
   name: 'tuxun_quota',
-  description: '图寻模式的配额闸门。{action:"status"} 查看今天图片任务、各外部数据/搜索服务的本地额度、当前图已用量和墙钟时间预算；{action:"start_image",title} 新开一张图片任务（受每天 10 张图片限制，自动结束上一张计时）；{action:"acquire",service,units,purpose} 在实际发外部请求前预占额度（获取失败不退）；{action:"approve",service,units,note} 仅在用户于对话中明确同意超额后登记，note 写用户同意的原话；{action:"finish_image"} 提前结束当前图计时（通常由 tuxun_ledger close 自动完成）。默认每日 500 次/服务、每图每服务 ≤ 当日额度的 10%（500→50 次）。时间预算默认单图 15 分钟、每日累计 180 分钟（从开案到封案的墙钟时间）；达到时 acquire 会被拒（reason=per_image_time_exhausted / daily_time_exhausted）且不扣额度，除非用户在「图寻参数」关闭到点闸门或提高预算。服务可被用户停用（reason=service_disabled）。规则：凡发出会消耗免费 API 额度的外部数据/搜索查询（卫星、街景、路网、地形、以图搜图、联网搜索等），必须先 acquire 且 allowed；被拒时（approval_required/daily_limit_exhausted/service_disabled/时间预算到点）停下向用户说明，不得自行 approve、不得绕过工具直接狂调；同参数结果缓存，不拿重试刷额度。这是本地预算闸门，不是 API 服务端配额或防篡改审计。',
+  description: '图寻模式的配额闸门。{action:"status"} 查看今天图片任务、各外部数据/搜索服务的本地额度、当前图已用量、墙钟时间预算与工具调用次数；{action:"start_image",title} 新开一张图片任务（受每天 10 张图片限制，自动结束上一张计时）；{action:"acquire",service,units,purpose} 在实际发外部请求前预占额度（获取失败不退）；{action:"approve",service,units,note} 仅在用户于对话中明确同意超额后登记，note 写用户同意的原话；{action:"finish_image"} 提前结束当前图计时（通常由 tuxun_ledger close 自动完成）。默认每日 500 次/服务、每图每服务 ≤ 当日额度的 10%（500→50 次）。时间预算默认单图 15 分钟、每日累计 180 分钟（从开案到封案的墙钟时间）；达到时 acquire 会被拒（reason=per_image_time_exhausted / daily_time_exhausted）且不扣额度，除非用户在「图寻参数」关闭到点闸门或提高预算。每题另有工具调用总上限（默认 40 次，含联网/知识库/读图/数据等，账本与配额查看不计次）；工具层在到点或到次数后会直接拦截新工具执行。服务可被用户停用（reason=service_disabled）。规则：凡发出会消耗免费 API 额度的外部数据/搜索查询（卫星、街景、路网、地形、以图搜图、联网搜索等），必须先 acquire 且 allowed；被拒时（approval_required/daily_limit_exhausted/service_disabled/时间预算到点/工具次数到限）停下向用户说明，不得自行 approve、不得绕过工具直接狂调；同参数结果缓存，不拿重试刷额度。这是本地预算闸门，不是 API 服务端配额或防篡改审计。',
   properties: {
     action: { type: 'string', description: 'status / start_image / acquire / approve / finish_image', enum: ['status', 'start_image', 'acquire', 'approve', 'finish_image'] },
     service: { type: 'string', description: '服务名：satellite / streetview / road / terrain / reverse_image / web_search / other' },
@@ -419,8 +420,52 @@ export function apply(ctx, config = {}) {
   for (const tool of tools) {
     ctx.effect(() => ctx.tools.register(tool), `tuxun-knowledge.${tool.name}`)
   }
+  registerRuntimeControls(ctx)
   // 交互式 DSH / 触手界面有 commands 注册表时，额外挂一个 `/tuxun` 斜杠菜单入口。
   // 无 UI / 无 commands 的环境不受影响，工具照常注册。
   if (typeof ctx.inject === 'function') ctx.inject(['commands'], commandCtx => registerTuxunCommands(commandCtx))
   else if (ctx.commands) registerTuxunCommands(ctx)
+}
+
+/**
+ * 只属于「图寻模式」实例的运行期控制：
+ * 1) tools/pre-execute：每题墙钟到点或调用次数到限后拦截新的工具执行（账本/配额查看豁免）。
+ * 2) systemPrompt 动态段：把「图寻参数」里保存的自定义补充提示词放在系统提示末尾。
+ */
+export function registerRuntimeControls(ctx) {
+  if (typeof ctx?.on === 'function') {
+    const off = ctx.on('tools/pre-execute', async (exec, next) => {
+      let verdict
+      try {
+        verdict = await checkToolCallBudget({ toolName: exec?.name })
+      } catch (err) {
+        return {
+          kind: 'deny',
+          reason: `图寻预算闸门读取失败，无法确认是否超限，本次 ${exec?.name ?? '工具'} 未执行：${err?.message ?? err}。不要继续调用工具；请用户检查或重启 DSH。`,
+        }
+      }
+      if (!verdict.allowed) return { kind: 'deny', reason: formatToolBudgetDenial(verdict) }
+      return next()
+    })
+    if (typeof ctx.effect === 'function') ctx.effect(() => off, 'tuxun-knowledge.tool-budget')
+  }
+  const registerSupplement = (scope) => {
+    const service = scope?.systemPrompt
+    if (!service || typeof service.section !== 'function') return
+    ctx.effect(() => service.section({
+      name: 'tuxun:user-supplement',
+      order: 10300,
+      interpolate: false,
+      text: () => {
+        const custom = readSupplementPrompt()
+        return custom
+          ? `【用户自定义补充提示词｜来自「图寻参数」】\n以下是在当前图寻模式硬规则之外的用户补充要求；在不绕过预算闸门、封案证据规则和事实诚实的前提下遵守：\n${custom}`
+          : ''
+      },
+      replacement: '【图寻参数】用户的补充提示词已更新。',
+      retirement: '【图寻参数】用户已清除补充提示词。',
+    }), 'tuxun-knowledge.custom-prompt')
+  }
+  if (typeof ctx?.inject === 'function') ctx.inject(['systemPrompt'], registerSupplement)
+  else registerSupplement(ctx)
 }
