@@ -766,7 +766,7 @@ window.__ModuleLoader__.load({
 
     // ── 图寻地点图：无第三方地图库的轻量 Web Mercator 瓦片地图 ─────────────
     // 坐标统一 WGS-84；Esri World Street Map / World Imagery 免 Key，仅用于候选核对。
-    // 纯地图模式：暖砂底色、低清瓦片垫底、上屏瓦片淡入、连续缩放动画。
+    // 纯地图模式：暖砂底色、低清瓦片垫底、整数级即时缩放。
     const TILE_SOURCES = {
       street: {
         label: '街道', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
@@ -858,10 +858,7 @@ window.__ModuleLoader__.load({
       const hostRef = useRef(null)
       const drag = useRef(null)
       const fitted = useRef('')
-      const zoomFrame = useRef(0)
-      const viewRef = useRef(view)
-      viewRef.current = view
-      useEffect(() => () => { if (zoomFrame.current) cancelAnimationFrame(zoomFrame.current) }, [])
+      const lastWheel = useRef(0)
 
       useEffect(() => {
         if (!hostRef.current || typeof ResizeObserver === 'undefined') return undefined
@@ -875,8 +872,6 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (fitted.current === signature || !points.length) return
         fitted.current = signature
-        if (zoomFrame.current) cancelAnimationFrame(zoomFrame.current)
-        zoomFrame.current = 0
         drag.current = null
         setDragging(false)
         setView(fitMapView(points))
@@ -885,17 +880,18 @@ window.__ModuleLoader__.load({
       useEffect(() => { if (selected && !points.some(p => p.id === selected)) setSelected(null) }, [points, selected])
 
       const zoom = clamp(view.zoom, 1, 18)
-      const zInt = clamp(Math.round(zoom), 1, 18)
+      // 只做整数级缩放：一次状态更新切一级，不逐帧缩放整张瓦片层。
+      const zInt = zoom
       const zLow = Math.min(zInt, 2)
       const currentLayer = useMemo(
         () => mapTiles({ ...view, zoom }, size, source, zInt),
         [view.lon, view.lat, zoom, size.w, size.h, source, zInt],
       )
       const lowLayer = useMemo(
-        () => (zLow === zInt ? null : mapTiles({ ...view, zoom }, size, source, zLow)),
-        [view.lon, view.lat, zoom, size.w, size.h, source, zLow, zInt],
+        () => ((!settled || settled.source !== source) && zLow !== zInt ? mapTiles({ ...view, zoom }, size, source, zLow) : null),
+        [view.lon, view.lat, zoom, size.w, size.h, source, zLow, zInt, settled],
       )
-      // 新层级完全加载前，保留上一张已加载的地图层作为替身；另有 z≤2 的低清缩略图兜底。
+      // 新层级完全加载前，保留上一张已加载的地图层作为替身；仅在冷启动/换图源时加载最粗的世界缩略图。
       const layerKey = source + '|' + zInt + '|' + currentLayer.tiles.map(t => t.tx + ',' + t.ty).join(';')
       useEffect(() => {
         let cancelled = false
@@ -913,33 +909,17 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true }
       }, [layerKey])
 
-      const stopZoom = () => {
-        if (zoomFrame.current) cancelAnimationFrame(zoomFrame.current)
-        zoomFrame.current = 0
-      }
-      const animateZoom = target => {
-        stopZoom()
-        const from = viewRef.current.zoom
-        const to = clamp(target, 1, 18)
-        if (Math.abs(to - from) < 0.0005) return
-        const started = performance.now()
-        const duration = 210
-        const tick = now => {
-          const t = Math.min(1, (now - started) / duration)
-          const eased = t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2
-          setView(prev => ({ ...prev, zoom: from + (to - from) * eased }))
-          zoomFrame.current = t < 1 ? requestAnimationFrame(tick) : 0
-        }
-        zoomFrame.current = requestAnimationFrame(tick)
-      }
       const zoomBy = delta => {
-        const z = viewRef.current.zoom
-        animateZoom(delta > 0 ? Math.floor(z + 0.001) + 1 : Math.ceil(z - 0.001) - 1)
+        setView(prev => {
+          const next = clamp(Math.round(prev.zoom) + delta, 1, 18)
+          return next === prev.zoom ? prev : { ...prev, zoom: next }
+        })
       }
       const panBy = (dx, dy) => {
         setView(prev => {
           const world = 256 * (2 ** prev.zoom)
-          let lon = prev.lon + dx / world * 360
+          // dx/dy 是指针位移。往右拖要让内容右移，因此相机中心经度减小；往下拖中心纬度增大。
+          let lon = prev.lon - dx / world * 360
           if (lon > 180) lon -= 360
           if (lon < -180) lon += 360
           const lat = clamp(prev.lat + dy / world * 360 * Math.cos(prev.lat * Math.PI / 180), -82, 82)
@@ -954,7 +934,7 @@ window.__ModuleLoader__.load({
           pointerEvents: 'none', userSelect: 'none', imageRendering: 'auto',
         },
       }))
-      // zoom 变化后旧层按当前中心/比例重投影，连续动画时不会整屏跳成空白。
+      // zoom 变化后旧层按当前中心/比例静态重投影作为占位，新层加载完再替换。
       const paintSettled = layer => {
         const center = mapProject(view.lon, view.lat, layer.z)
         const s = 2 ** (zoom - layer.z)
@@ -973,7 +953,6 @@ window.__ModuleLoader__.load({
         width: 32, height: 32, borderRadius: 7, border: '1px solid rgba(70,62,48,.14)',
         background: 'rgba(253,251,247,.93)', color: '#3d392f', cursor: 'pointer', fontSize: 18, lineHeight: '30px',
         textAlign: 'center', padding: 0, boxShadow: '0 1px 2px rgba(45,38,25,.14), 0 4px 12px rgba(45,38,25,.09)',
-        backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', transition: 'background .16s ease, transform .12s ease',
       }
       return h('div', {
         ref: hostRef,
@@ -984,7 +963,6 @@ window.__ModuleLoader__.load({
         },
         onPointerDown: event => {
           if (event.button !== 0 || event.target?.closest?.('button')) return
-          stopZoom()
           try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
           drag.current = { x: event.clientX, y: event.clientY }
           setDragging(true)
@@ -1002,8 +980,11 @@ window.__ModuleLoader__.load({
         onLostPointerCapture: () => { drag.current = null; setDragging(false) },
         onWheel: event => {
           event.preventDefault()
-          const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? size.h : 1
-          animateZoom(viewRef.current.zoom - clamp(event.deltaY * unit * 0.0028, -1.1, 1.1))
+          const now = performance.now()
+          // 鼠标滚轮/触控板一次手势可能连发多个事件：140ms 内只切一级，避免排队卡顿。
+          if (now - lastWheel.current < 140 || Math.abs(event.deltaY) < 0.5) return
+          lastWheel.current = now
+          zoomBy(event.deltaY > 0 ? -1 : 1)
         },
       },
         ...(lowLayer ? paintLayer(lowLayer, 'low') : []),
@@ -1035,14 +1016,14 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', style: ctrl, title: '缩小', 'aria-label': '缩小', onClick: () => zoomBy(-1) }, '−'),
           h('button', {
             type: 'button', style: { ...ctrl, fontSize: 15 }, title: '适配全部候选', 'aria-label': '适配全部候选',
-            onClick: () => { stopZoom(); fitted.current = ''; if (points.length) { fitted.current = signature; setView(fitMapView(points)) } },
+            onClick: () => { fitted.current = ''; if (points.length) { fitted.current = signature; setView(fitMapView(points)) } },
           }, '⤢'),
         ),
         h('div', {
           style: {
             position: 'absolute', left: 10, top: 10, display: 'flex', gap: 2, padding: 2, borderRadius: 8,
             background: 'rgba(253,251,247,.88)', border: '1px solid rgba(70,62,48,.12)',
-            boxShadow: '0 1px 2px rgba(45,38,25,.12)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
+            boxShadow: '0 1px 2px rgba(45,38,25,.12)',
           },
         }, ...Object.entries(TILE_SOURCES).map(([key, item]) => h('button', {
           key, type: 'button', onClick: () => setSource(key),
