@@ -10,7 +10,7 @@ window.__ModuleLoader__.load({
   factory: (require) => {
     const React = require('react')
     const h = React.createElement
-    const { useEffect, useState, useCallback, useRef, useMemo } = React
+const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = React
     const module = { exports: {} }
     const exports = module.exports
 
@@ -895,7 +895,6 @@ window.__ModuleLoader__.load({
         fitted.current = signature
         if (animRef.current?.raf) cancelAnimationFrame(animRef.current.raf)
         animRef.current = null
-        if (planeRef.current) planeRef.current.style.transform = 'none'
         drag.current = null
         setDragging(false)
         const next = fitMapView(points)
@@ -917,19 +916,24 @@ window.__ModuleLoader__.load({
         () => mapTiles({ ...view, zoom }, size, source, zInt),
         [view.lon, view.lat, zoom, size.w, size.h, source, zInt],
       )
+      const layerKey = source + '|' + zInt + '|' + currentLayer.tiles.map(t => t.tx + ',' + t.ty).join(';')
+      // 正在换层/平移补瓦时，旧层可能覆盖不全：缩略层只在这段过渡期垫底，新层稳定后立即撤掉。
       const lowLayer = useMemo(
-        () => ((!settled || settled.source !== source) && zLow !== zInt ? mapTiles({ ...view, zoom }, size, source, zLow) : null),
-        [view.lon, view.lat, zoom, size.w, size.h, source, zLow, zInt, settled],
+        () => (zLow !== zInt && (!settled || settled.source !== source || settled.key !== layerKey) ? mapTiles({ ...view, zoom }, size, source, zLow) : null),
+        [view.lon, view.lat, zoom, size.w, size.h, source, zLow, zInt, settled, layerKey],
       )
       // 新层级完全加载前，保留上一张已加载的地图层作为替身；仅在冷启动/换图源时加载最粗的世界缩略图。
-      const layerKey = source + '|' + zInt + '|' + currentLayer.tiles.map(t => t.tx + ',' + t.ty).join(';')
       useEffect(() => {
         let cancelled = false
         const urls = currentLayer.tiles.map(t => t.url)
         if (!urls.length) return undefined
         Promise.all(urls.map(url => new Promise(resolve => {
           const img = new Image()
-          img.onload = () => resolve(true)
+          img.onload = () => {
+            // 等解码完成后再撤掉旧层，避免新瓦片"已加载但还没画出来"的瞬间空白。
+            if (typeof img.decode === 'function') img.decode().then(() => resolve(true), () => resolve(true))
+            else resolve(true)
+          }
           img.onerror = () => resolve(false)
           img.src = url
         }))).then(results => {
@@ -938,6 +942,11 @@ window.__ModuleLoader__.load({
         })
         return () => { cancelled = true }
       }, [layerKey])
+      // React 已把最终视角的瓦片/图钉提交到 DOM 后、浏览器绘制前，才把临时 GPU transform 归零。
+      // 不能在 tick 里先归零：那样 setView 尚未提交时会闪回旧视角一帧。
+      useLayoutEffect(() => {
+        if (planeRef.current) planeRef.current.style.transform = 'none'
+      }, [view])
 
       // 逐帧只改 DOM：plane 用 translate3d + scale 做 GPU 合成，标记按当前小数 zoom 重新投影。
       // 这样连续缩放不会每帧重算/重挂载瓦片，也不会卡在整数层之间一跳一跳。
@@ -966,7 +975,6 @@ window.__ModuleLoader__.load({
         if (!a) return false
         if (a.raf) cancelAnimationFrame(a.raf)
         animRef.current = null
-        if (planeRef.current) planeRef.current.style.transform = 'none'
         return true
       }
       // 指数趋近目标 zoom；鼠标移动/连续滚轮只改同一个 goal，不重启动画、不排队。
@@ -977,7 +985,6 @@ window.__ModuleLoader__.load({
         const diff = a.goal - cur.zoom
         if (Math.abs(diff) < 0.002) {
           const final = zoomAround(cur, a.goal, a.ax, a.ay, size)
-          if (planeRef.current) planeRef.current.style.transform = 'none'
           animRef.current = null
           camRef.current = final
           setView(final)
