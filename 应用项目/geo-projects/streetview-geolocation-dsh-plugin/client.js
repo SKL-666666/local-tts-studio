@@ -815,6 +815,22 @@ window.__ModuleLoader__.load({
       }
       return { z: zLayer, scale, tiles }
     }
+    function mapUnproject(px, py, z) {
+      const n = 256 * (2 ** z)
+      const lon = px / n * 360 - 180
+      const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * py / n))) * 180 / Math.PI
+      return { lon: ((lon + 540) % 360) - 180, lat: clamp(lat, -85.05112878, 85.05112878) }
+    }
+    // 以屏幕上的 (ax,ay) 为锚点缩放：该点下的地理坐标在缩放过程中保持在同一像素位置。
+    function zoomAround(view, targetZoom, ax, ay, size) {
+      const nextZoom = clamp(targetZoom, 1, 18)
+      const ratio = 2 ** (nextZoom - view.zoom)
+      const center = mapProject(view.lon, view.lat, view.zoom)
+      const ox = ax - size.w / 2, oy = ay - size.h / 2
+      const worldX = center.x + ox, worldY = center.y + oy
+      const next = mapUnproject(worldX * ratio - ox, worldY * ratio - oy, nextZoom)
+      return { lon: next.lon, lat: next.lat, zoom: nextZoom }
+    }
 
     function fetchMapSnapshot() {
       return fetch(requestUrl(MAP_ENDPOINT), { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
@@ -856,9 +872,14 @@ window.__ModuleLoader__.load({
       const [dragging, setDragging] = useState(false)
       const [settled, setSettled] = useState(null)
       const hostRef = useRef(null)
+      const planeRef = useRef(null)
+      const markerRefs = useRef(new Map())
       const drag = useRef(null)
       const fitted = useRef('')
-      const lastWheel = useRef(0)
+      const camRef = useRef(view)
+      const animRef = useRef(null)
+      const pointsRef = useRef(points)
+      pointsRef.current = points
 
       useEffect(() => {
         if (!hostRef.current || typeof ResizeObserver === 'undefined') return undefined
@@ -872,16 +893,25 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (fitted.current === signature || !points.length) return
         fitted.current = signature
+        if (animRef.current?.raf) cancelAnimationFrame(animRef.current.raf)
+        animRef.current = null
+        if (planeRef.current) planeRef.current.style.transform = 'none'
         drag.current = null
         setDragging(false)
-        setView(fitMapView(points))
+        const next = fitMapView(points)
+        camRef.current = next
+        setView(next)
         setSelected(null)
       }, [signature, points])
       useEffect(() => { if (selected && !points.some(p => p.id === selected)) setSelected(null) }, [points, selected])
+      useEffect(() => () => {
+        if (animRef.current?.raf) cancelAnimationFrame(animRef.current.raf)
+        animRef.current = null
+      }, [])
 
       const zoom = clamp(view.zoom, 1, 18)
-      // 只做整数级缩放：一次状态更新切一级，不逐帧缩放整张瓦片层。
-      const zInt = zoom
+      // 瓦片只用整数层；连续的小数缩放由 GPU transform 完成，不触发 React 逐帧重绘。
+      const zInt = clamp(Math.round(zoom), 1, 18)
       const zLow = Math.min(zInt, 2)
       const currentLayer = useMemo(
         () => mapTiles({ ...view, zoom }, size, source, zInt),
@@ -909,22 +939,86 @@ window.__ModuleLoader__.load({
         return () => { cancelled = true }
       }, [layerKey])
 
+      // 逐帧只改 DOM：plane 用 translate3d + scale 做 GPU 合成，标记按当前小数 zoom 重新投影。
+      // 这样连续缩放不会每帧重算/重挂载瓦片，也不会卡在整数层之间一跳一跳。
+      const paintCamera = cam => {
+        const plane = planeRef.current
+        if (plane) {
+          const ratio = 2 ** (cam.zoom - view.zoom)
+          const base = mapProject(view.lon, view.lat, 0)
+          const now = mapProject(cam.lon, cam.lat, 0)
+          const pixels = 2 ** cam.zoom
+          const tx = size.w / 2 * (1 - ratio) + (base.x - now.x) * pixels
+          const ty = size.h / 2 * (1 - ratio) + (base.y - now.y) * pixels
+          plane.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${ratio})`
+        }
+        const c = mapProject(cam.lon, cam.lat, cam.zoom)
+        for (const p of pointsRef.current) {
+          const el = markerRefs.current.get(p.id)
+          if (!el) continue
+          const pos = mapProject(p.lon, p.lat, cam.zoom)
+          el.style.left = (size.w / 2 + pos.x - c.x) + 'px'
+          el.style.top = (size.h / 2 + pos.y - c.y) + 'px'
+        }
+      }
+      const stopZoom = () => {
+        const a = animRef.current
+        if (!a) return false
+        if (a.raf) cancelAnimationFrame(a.raf)
+        animRef.current = null
+        if (planeRef.current) planeRef.current.style.transform = 'none'
+        return true
+      }
+      // 指数趋近目标 zoom；鼠标移动/连续滚轮只改同一个 goal，不重启动画、不排队。
+      const tickZoom = now => {
+        const a = animRef.current
+        if (!a) return
+        const cur = camRef.current
+        const diff = a.goal - cur.zoom
+        if (Math.abs(diff) < 0.002) {
+          const final = zoomAround(cur, a.goal, a.ax, a.ay, size)
+          if (planeRef.current) planeRef.current.style.transform = 'none'
+          animRef.current = null
+          camRef.current = final
+          setView(final)
+          return
+        }
+        const dt = Math.min(48, Math.max(8, now - (a.last || now)))
+        a.last = now
+        const nextZoom = cur.zoom + diff * (1 - Math.exp(-dt / 70))
+        const next = zoomAround(cur, nextZoom, a.ax, a.ay, size)
+        camRef.current = next
+        paintCamera(next)
+        a.raf = requestAnimationFrame(tickZoom)
+      }
+      const animateZoomTo = (goal, ax, ay) => {
+        const a = animRef.current
+        if (a) {
+          a.goal = goal
+          a.ax = ax
+          a.ay = ay
+          return
+        }
+        animRef.current = { goal, ax, ay, raf: 0, last: performance.now() }
+        animRef.current.raf = requestAnimationFrame(tickZoom)
+      }
       const zoomBy = delta => {
-        setView(prev => {
-          const next = clamp(Math.round(prev.zoom) + delta, 1, 18)
-          return next === prev.zoom ? prev : { ...prev, zoom: next }
-        })
+        const base = animRef.current ? animRef.current.goal : camRef.current.zoom
+        const goal = clamp(base + delta, 1, 18)
+        if (Math.abs(goal - base) < 1e-6) return
+        animateZoomTo(goal, size.w / 2, size.h / 2)
       }
       const panBy = (dx, dy) => {
-        setView(prev => {
-          const world = 256 * (2 ** prev.zoom)
-          // dx/dy 是指针位移。往右拖要让内容右移，因此相机中心经度减小；往下拖中心纬度增大。
-          let lon = prev.lon - dx / world * 360
-          if (lon > 180) lon -= 360
-          if (lon < -180) lon += 360
-          const lat = clamp(prev.lat + dy / world * 360 * Math.cos(prev.lat * Math.PI / 180), -82, 82)
-          return { ...prev, lon, lat }
-        })
+        const prev = camRef.current
+        const world = 256 * (2 ** prev.zoom)
+        // dx/dy 是指针位移。往右拖要让内容右移，因此相机中心经度减小；往下拖中心纬度增大。
+        let lon = prev.lon - dx / world * 360
+        if (lon > 180) lon -= 360
+        if (lon < -180) lon += 360
+        const lat = clamp(prev.lat + dy / world * 360 * Math.cos(prev.lat * Math.PI / 180), -82, 82)
+        const next = { ...prev, lon, lat }
+        camRef.current = next
+        setView(next)
       }
       const paintLayer = (layer, kind) => layer.tiles.map(t => h('img', {
         key: kind + ':' + layer.z + ':' + t.tx + ':' + t.ty + ':' + source,
@@ -963,6 +1057,7 @@ window.__ModuleLoader__.load({
         },
         onPointerDown: event => {
           if (event.button !== 0 || event.target?.closest?.('button')) return
+          if (stopZoom()) setView(camRef.current)
           try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
           drag.current = { x: event.clientX, y: event.clientY }
           setDragging(true)
@@ -980,25 +1075,38 @@ window.__ModuleLoader__.load({
         onLostPointerCapture: () => { drag.current = null; setDragging(false) },
         onWheel: event => {
           event.preventDefault()
-          const now = performance.now()
-          // 鼠标滚轮/触控板一次手势可能连发多个事件：140ms 内只切一级，避免排队卡顿。
-          if (now - lastWheel.current < 140 || Math.abs(event.deltaY) < 0.5) return
-          lastWheel.current = now
-          zoomBy(event.deltaY > 0 ? -1 : 1)
+          const rect = hostRef.current?.getBoundingClientRect()
+          if (!rect) return
+          const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1
+          const dy = event.deltaY * unit
+          if (Math.abs(dy) < 0.05) return
+          // 触控板捏合会带 ctrlKey 且 deltaY 很小，给更高灵敏度；普通滚轮一格约 0.3 级。
+          const goalNow = animRef.current ? animRef.current.goal : camRef.current.zoom
+          const goal = clamp(goalNow - dy * (event.ctrlKey ? 0.012 : 0.003), 1, 18)
+          if (Math.abs(goal - goalNow) < 1e-6) return
+          animateZoomTo(goal, clamp(event.clientX - rect.left, 0, size.w), clamp(event.clientY - rect.top, 0, size.h))
         },
       },
-        ...(lowLayer ? paintLayer(lowLayer, 'low') : []),
-        ...(settled && settled.source === source && settled.key !== layerKey ? paintSettled(settled) : []),
-        ...paintLayer(currentLayer, 'live'),
+        h('div', {
+          ref: planeRef,
+          style: {
+            position: 'absolute', left: 0, top: 0, width: '100%', height: '100%',
+            transformOrigin: '0 0', willChange: 'transform', pointerEvents: 'none',
+          },
+        },
+          ...(lowLayer ? paintLayer(lowLayer, 'low') : []),
+          ...(settled && settled.source === source && settled.key !== layerKey ? paintSettled(settled) : []),
+          ...paintLayer(currentLayer, 'live'),
+        ),
         ...points.map((p, index) => {
           const pos = mapProject(p.lon, p.lat, zoom)
           const sx = size.w / 2 + pos.x - activeCenter.x, sy = size.h / 2 + pos.y - activeCenter.y
-          if (sx < -30 || sy < -30 || sx > size.w + 30 || sy > size.h + 30) return null
           const color = MAP_COLORS[p.status] || MAP_COLORS['候选']
           const isSelected = p.id === selected
           const side = isSelected ? 26 : 22
           return h('button', {
             key: p.id, type: 'button', title: (index + 1) + '. ' + p.label + ' · ' + p.status,
+            ref: el => { if (el) markerRefs.current.set(p.id, el); else markerRefs.current.delete(p.id) },
             onPointerDown: event => event.stopPropagation(),
             onClick: event => { event.stopPropagation(); setSelected(p.id) },
             style: {
@@ -1016,7 +1124,16 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', style: ctrl, title: '缩小', 'aria-label': '缩小', onClick: () => zoomBy(-1) }, '−'),
           h('button', {
             type: 'button', style: { ...ctrl, fontSize: 15 }, title: '适配全部候选', 'aria-label': '适配全部候选',
-            onClick: () => { fitted.current = ''; if (points.length) { fitted.current = signature; setView(fitMapView(points)) } },
+            onClick: () => {
+              stopZoom()
+              fitted.current = ''
+              if (points.length) {
+                const next = fitMapView(points)
+                fitted.current = signature
+                camRef.current = next
+                setView(next)
+              }
+            },
           }, '⤢'),
         ),
         h('div', {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** 地图界面离线回归：纯地图右栏、拖动同号、缩略图垫层、暖色配色。 */
+/** 地图界面离线回归：纯地图右栏、拖动同号、连续缩放、鼠标锚点、暖色配色。 */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
@@ -14,10 +14,40 @@ assert.ok(src.includes('prev.lat + dy / world'), '向下拖时相机中心必须
 assert.ok(src.includes('const zLow = Math.min(zInt, 2)'), '冷启动低清缩略图层缺失')
 assert.ok(src.includes("(!settled || settled.source !== source) && zLow !== zInt"), '已有底图缓存时不应重复加载缩略图层')
 assert.ok(src.includes("...(settled && settled.source === source && settled.key !== layerKey ? paintSettled(settled) : [])"), '上一已加载层垫层缺失')
-assert.ok(src.includes('const zInt = zoom'), '缩放必须是整数级，避免逐帧重绘')
-assert.ok(!src.includes('animateZoom') && !src.includes('requestAnimationFrame(tick)'), '不应保留逐帧缩放动画')
+assert.ok(src.includes('const zInt = clamp(Math.round(zoom), 1, 18)'), '瓦片取整数层，连续小数缩放交给 GPU transform')
+assert.ok(src.includes('function zoomAround(view, targetZoom, ax, ay, size)'), '必须按屏幕锚点计算缩放后的相机')
+assert.ok(src.includes('requestAnimationFrame(tickZoom)'), '缩放必须由 requestAnimationFrame 连续推进')
+assert.ok(src.includes('Math.exp(-dt / 70)') && !src.includes('lastWheel'), '滚轮必须使用指数平滑，而不是 140ms 节流跳级')
+assert.ok(src.includes('plane.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${ratio})`'), '动画帧必须直接更新地图平面的 GPU transform')
+assert.ok(src.includes('animateZoomTo(goal, clamp(event.clientX - rect.left, 0, size.w), clamp(event.clientY - rect.top, 0, size.h))'), '滚轮缩放锚点必须是鼠标位置')
 assert.ok(!src.includes('backdropFilter'), '地图控件不应使用开销高的实时背景模糊')
 assert.ok(src.includes('background: MAP_PAPER'), '地图底色必须是暖色纸张而不是深色')
 assert.ok(!/#10141c|#081018|#38bdf8|#22c55e|#f59e0b/.test(mapBlock), '地图不应保留旧的深蓝/霓虹色')
 assert.ok(src.includes('transition: \'width .16s ease, height .16s ease, box-shadow .16s ease, background .2s ease\''), '图钉过渡缺失')
-console.log(JSON.stringify({ ok: true, pureMapSidebar: true, dragFollowsPointer: true, integerZoom: true, wheelThrottled: true, noExpensiveBackdropBlur: true, lowResPlaceholder: true, previousLoadedLayer: true, warmPalette: true }))
+// 数值验证：同一锚点在连续缩放的起点、中间帧、终点都必须落在同一屏幕像素。
+const project = (lon, lat, z) => {
+  const n = 256 * (2 ** z), x = (lon + 180) / 360 * n
+  const s = Math.sin(lat * Math.PI / 180)
+  return { x, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n }
+}
+const unproject = (px, py, z) => {
+  const n = 256 * (2 ** z)
+  return { lon: px / n * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * py / n))) * 180 / Math.PI }
+}
+const around = (v, tz, ax, ay, size) => {
+  const r = 2 ** (tz - v.zoom), c = project(v.lon, v.lat, v.zoom), ox = ax - size.w / 2, oy = ay - size.h / 2
+  const n = unproject((c.x + ox) * r - ox, (c.y + oy) * r - oy, tz)
+  return { lon: n.lon, lat: n.lat, zoom: tz }
+}
+const screen = (geo, v, size) => {
+  const p = project(geo.lon, geo.lat, v.zoom), c = project(v.lon, v.lat, v.zoom)
+  return [size.w / 2 + p.x - c.x, size.h / 2 + p.y - c.y]
+}
+const size = { w: 360, h: 420 }, anchor = [271, 133], start = { lon: 8.4, lat: 47.2, zoom: 4 }
+const c0 = project(start.lon, start.lat, start.zoom)
+const geo = unproject(c0.x + anchor[0] - size.w / 2, c0.y + anchor[1] - size.h / 2, start.zoom)
+for (const tz of [4.07, 4.3, 4.6]) {
+  const out = screen(geo, around(start, tz, ...anchor, size), size)
+  assert.ok(Math.abs(out[0] - anchor[0]) < 1e-7 && Math.abs(out[1] - anchor[1]) < 1e-7, `鼠标锚点在 zoom ${tz} 发生漂移`)
+}
+console.log(JSON.stringify({ ok: true, pureMapSidebar: true, dragFollowsPointer: true, fractionalZoom: true, gpuTransformAnimation: true, cursorAnchoredZoom: true, anchorDriftPx: 0, noExpensiveBackdropBlur: true, lowResPlaceholder: true, previousLoadedLayer: true, warmPalette: true }))
