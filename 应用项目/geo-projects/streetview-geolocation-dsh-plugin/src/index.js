@@ -10,10 +10,11 @@ import { registerMapRoute } from './map-route.js'
 import { createGeoTools } from './geodata.js'
 import { createLandmarkTool } from './landmarks.js'
 import { createMeasureTools } from './measure.js'
+import { createEnumTool } from './reason.js'
 import { createReverseImageTool } from './reverse-image.js'
 import {
   LedgerError, addEvidence, addHypothesis, addNextCheck, addCounterCheck, addMeasurement, closeCase, formatLedger,
-  getLedger, openCase, updateEvidence, updateHypothesis,
+  addVerification, getLedger, openCase, updateEvidence, updateHypothesis,
 } from './ledger.js'
 import {
   QuotaError, acquireQuota, approveQuota, checkToolCallBudget, currentTimeNotice, finishImage, formatAcquireResult,
@@ -273,6 +274,13 @@ async function runLedger(args) {
       })
       return `${formatLedger(result.case)}\n已登记反证检验 ${result.counterCheck.id}（目标 ${result.hypothesis.id}·${result.hypothesis.label}）。`
     }
+    case 'add_verification': {
+      const result = await addVerification({
+        hypothesis: args.hypothesis ?? args.label, kind: args.dataKind, prediction: args.prediction,
+        observed: args.observed, result: args.result, note: args.note,
+      })
+      return `${formatLedger(result.case)}\n已登记最终地物核验 ${result.verification.id}（${result.verification.kind}，目标 ${result.hypothesis.id}·${result.hypothesis.label}）。核验是比对地物关系，不是拿查询成功当定位成功。`
+    }
     case 'close': {
       const outcome = await closeCase({ summary: args.summary, acknowledgeWeak: args.acknowledgeWeak === true })
       if (!outcome.closed) {
@@ -297,10 +305,11 @@ async function runLedger(args) {
       return `${formatLedger(outcome.case)}\n\n案件已封存。${weakNote}${timerNote}`
     }
     default:
-      throw new LedgerError(`未知 action “${args.action}”。可用：status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / add_measurement / add_counter_check / close`)
+      throw new LedgerError(`未知 action “${args.action}”。可用：status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / add_measurement / add_counter_check / add_verification / close`)
   }
 }
 
+// 0.20.0：最终地物核验入口见 runLedger 的 add_verification。
 async function runQuota(args) {
   const action = String(args.action ?? 'status').trim().toLowerCase()
   switch (action) {
@@ -327,7 +336,7 @@ const ledgerTool = makeTool({
   name: 'tuxun_ledger',
   description: '图寻模式的证据账本（每张图按天存一个案件）。用 action 记录：open 开案并自动占一个每日图片名额；add_hypothesis 登记候选地点（level 写清尺度：宏观/国家、中观/州省、微观/城市地点；coverage 评估该候选国家的随机街景覆盖先验 rich/normal/sparse/rare/unknown，稀疏国家要先怀疑）。add_evidence 把图像观察或资料写成证据：kind 必选 fact=直接看到/逐字读到的观察（须写 observation 与 legibility）｜document=读到原文（须写 source 文章/URL）｜inference=推断｜snippet=仅看摘要｜impression=印象/猜测｜absence=查无结果；只有 fact/document 算硬证据，摘要/印象/推断不能单独把 supported 候选排第一。fact 必须写 legibility=clear 可逐字读｜partial 部分模糊｜guess 猜读凭轮廓：只有 clear 可锁案；partial 只能当线索不能单独锁案或标 exclusive；guess 不能挂票须改 impression。硬证据若写 supports/rejects，还必须写：diagnosticity=exclusive 排他唯一/“只此地有”｜diagnostic 特征诊断｜frequency 频率/常见｜presence 存在/相容（常见与相容只能用于排序，不能 rejects 一票否决）；precision=country 国家级｜region 州省级｜locality 城市/地点级｜context 背景（背景不能挂票）。fact 若作为锁定证据还应 rechecked=true，表示已对关键细像素做过反证复核（横担/支撑杆/文字/车型等）；未复核会有提醒。add_measurement（name/reference/measured/conclusion）登记已知尺寸、像素/角度量测与推论，不能只写观感；add_counter_check（hypothesis/prediction/test/result）写明“若在别处哪一处会不同”及实际查证，只有 survived 算经受住反证，refuted 仍标 supported 会阻止封案；未完成 survived 检验或没有任何计量锚点会提醒，不能靠低置信声明悄悄跳过。update_evidence / update_hypothesis 修正（可改 kind/coverage/诊断性/精度/可读性/复核）；add_next_check 登记待验证检查；status 看候选-证据-硬度审计警告；export 导出 JSON；close 封案：有硬度审计警告会被拒并保持计时；结构性问题（分类矛盾/并列首选/硬反对仍 supported/空挂备选等）不能靠 acknowledgeWeak 跳过；若确实只能低置信猜，summary 写明首选、备选、置信度低和缺口并传 acknowledgeWeak=true。先建多候选→取证→定量与反证→按证据允许的层级结论。当前是本地文件账本，不等于语义裁判或服务端防篡改审计。',
   properties: {
-    action: { type: 'string', description: 'status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / add_measurement / add_counter_check / close', enum: ['status', 'export', 'open', 'add_hypothesis', 'add_evidence', 'update_evidence', 'update_hypothesis', 'add_next_check', 'add_measurement', 'add_counter_check', 'close'] },
+    action: { type: 'string', description: 'status / export / open / add_hypothesis / add_evidence / update_evidence / update_hypothesis / add_next_check / add_measurement / add_counter_check / add_verification / close', enum: ['status', 'export', 'open', 'add_hypothesis', 'add_evidence', 'update_evidence', 'update_hypothesis', 'add_next_check', 'add_measurement', 'add_counter_check', 'add_verification', 'close'] },
     title: { type: 'string', description: 'open：本张图的短标题' },
     label: { type: 'string', description: '候选标签（add_hypothesis / update_hypothesis / add_evidence 里也可用）' },
     hypothesis: { type: 'string', description: 'update_hypothesis：候选标签或 id' },
@@ -361,7 +370,9 @@ const ledgerTool = makeTool({
     conclusion: { type: 'string', description: 'add_measurement：这个数值支持、削弱或排除什么' },
     prediction: { type: 'string', description: 'add_counter_check：若首选成立应看到什么；若实际在另一候选，哪一处会不同' },
     test: { type: 'string', description: 'add_counter_check：实际做了哪种裁剪/对照/工具查询，以及观察到什么' },
-    result: { type: 'string', description: 'add_counter_check：survived=经受住反证｜refuted=首选被推翻/削弱｜inconclusive=无区分力尚无结论', enum: ['survived', 'refuted', 'inconclusive'] },
+    result: { type: 'string', description: 'add_counter_check：survived=经受住反证｜refuted=首选被推翻/削弱｜inconclusive=无区分力；add_verification：supports=地物基本吻合｜contradicts=明显矛盾应怀疑找错｜inconclusive=无覆盖无法判断', enum: ['survived', 'refuted', 'inconclusive', 'supports', 'contradicts'] },
+    dataKind: { type: 'string', description: 'add_verification：最终核验证据类型 roads 路网｜satellite 卫星/航拍｜terrain 地形｜streetview 街景', enum: ['roads', 'satellite', 'terrain', 'streetview'] },
+    observed: { type: 'string', description: 'add_verification：实际在工具影像/路网中看到了什么（山体走向、道路走向、水体、建筑位置等），写具体对应关系，不要只写“匹配”' },
     summary: { type: 'string', description: 'close：结论摘要' },
     acknowledgeWeak: { type: 'boolean', description: 'close：只有审计警告无法消除、确需低置信封案时才传 true；summary 必须写明首选、备选、置信度低及缺口' },
   },
@@ -406,7 +417,7 @@ const quotaTool = makeTool({
 })
 
 export const tools = [
-  searchTool, readTool, catalogTool, ledgerTool, quotaTool, ...geoTools, ...createMeasureTools(), createLandmarkTool(), reverseImageTool,
+  searchTool, readTool, catalogTool, ledgerTool, quotaTool, ...geoTools, ...createMeasureTools(), createEnumTool(), createLandmarkTool(), reverseImageTool,
 ]
 
 export function apply(ctx, config = {}) {

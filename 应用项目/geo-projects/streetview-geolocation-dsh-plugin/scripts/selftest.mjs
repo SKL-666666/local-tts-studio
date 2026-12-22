@@ -58,7 +58,7 @@ try {
   const expectedTools = [
     'tuxun_kb_search', 'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_ledger', 'tuxun_quota',
     'tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview',
-    'tuxun_image_view', 'tuxun_measure', 'tuxun_landmarks', 'tuxun_reverse_image',
+    'tuxun_image_view', 'tuxun_measure', 'tuxun_enum', 'tuxun_landmarks', 'tuxun_reverse_image',
   ]
   assert.deepEqual(plugin.tools.map(t => t.name), expectedTools)
 
@@ -259,6 +259,19 @@ try {
   assert.match(checked, /已登记反证检验 v1（目标 h1·马来半岛）/)
   assert.match(checked, /反证检验（1）/)
   assert.match(checked, /经受住反证检验/)
+  // 0.20.0：最终卫星/路网地物一致性核验；核验成功只是支持，不是宣布唯一。
+  const verifyRoads = await ledger.execute({
+    action: 'add_verification', hypothesis: '马来半岛', dataKind: 'roads',
+    prediction: '若候选正确，主路应呈西北—东南走向，并在右侧接一条窄路', observed: '路网显示主路西北—东南，右侧有窄路接入；仅结构自检', result: 'supports',
+  })
+  assert.match(verifyRoads, /已登记最终地物核验 f1（roads，目标 h1·马来半岛）/)
+  assert.match(verifyRoads, /不是拿查询成功当定位成功/)
+  const beforeSat = await ledger.execute({ action: 'status' })
+  assert.match(beforeSat, /尚缺卫星最终核验/)
+  await ledger.execute({
+    action: 'add_verification', hypothesis: '马来半岛', dataKind: 'satellite',
+    prediction: '若候选正确，河流应在建筑群北侧，山体在西侧', observed: '卫星影像显示河流位于建筑北侧、西侧有连续山体；仅结构自检', result: 'supports',
+  })
   const statusText = await ledger.execute({ action: 'status' })
   assert.match(statusText, /裁切图，右半可见/)
   assert.match(statusText, /支持：马来半岛；反对：日本/)
@@ -270,6 +283,8 @@ try {
   assert.match(statusText, /泰国/)
   assert.match(statusText, /\[m1\] 自检：电杆与行人尺度/)
   assert.match(statusText, /\[v1\] 目标 马来半岛｜经受住反证检验/)
+  assert.match(statusText, /最终地物核验（2）/)
+  assert.match(statusText, /\[f1\] 目标 马来半岛｜路网｜基本吻合\/支持/)
   const exported = JSON.parse(await ledger.execute({ action: 'export' }))
   assert.equal(exported.evidence.length, 2)
   assert.equal(exported.hypotheses.length, 4)
@@ -392,6 +407,14 @@ try {
   await ledger.execute({
     action: 'add_counter_check', hypothesis: '波兰北部乡村', prediction: '若是捷克，路牌词形应不同',
     test: '放大核对已读到的词形', result: 'survived',
+  })
+  await ledger.execute({
+    action: 'add_verification', hypothesis: '波兰北部乡村', dataKind: 'roads',
+    prediction: '若候选正确，主路应接入画面右侧的支路', observed: '路网结构与预测相符；仅结构自检', result: 'supports',
+  })
+  await ledger.execute({
+    action: 'add_verification', hypothesis: '波兰北部乡村', dataKind: 'satellite',
+    prediction: '若候选正确，田地应位于道路北侧、林带位于东侧', observed: '卫星影像中田地、林带位置与预测相符；仅结构自检', result: 'supports',
   })
   legStatus = await ledger.execute({ action: 'status' })
   assert.match(legStatus, /证据硬度审计：通过/)

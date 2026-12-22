@@ -42,8 +42,36 @@ function f2(v) { return Number(v).toFixed(2) }
 
 function compute(args = {}) {
   const mode = String(args.mode ?? 'distance').trim().toLowerCase()
-  if (!['distance', 'size', 'angle', 'shadow', 'bearing'].includes(mode)) {
-    throw new MeasureError('mode 只能是 distance / size / angle / shadow / bearing')
+  if (!['distance', 'size', 'angle', 'shadow', 'bearing', 'horizon', 'uncertainty'].includes(mode)) {
+    throw new MeasureError('mode 只能是 distance / size / angle / shadow / bearing / horizon / uncertainty')
+  }
+  if (mode === 'horizon') {
+    const cameraHeightM = num(args, 'cameraHeightM', { min: 0.05, max: 5000 })
+    const horizonRowPx = num(args, 'horizonRowPx', { min: 0, max: 100000 })
+    const targetBaseRowPx = num(args, 'targetBaseRowPx', { min: 0, max: 100000 })
+    const focalRowsPx = num(args, 'focalPx', { min: 1, max: 100000, fallback: null })
+      ?? (() => { const f = focalFrom(args); return f ? f.focalPx : null })()
+    if (!(focalRowsPx > 0)) throw new MeasureError('horizon 需要 focalPx（像素焦距；也可给 fovDeg 与 imageSizePx）')
+    const drop = targetBaseRowPx - horizonRowPx
+    if (!(drop > 0)) throw new MeasureError('targetBaseRowPx 必须在地平线 horizonRowPx 下方（行坐标更大）')
+    const distanceM = focalRowsPx * cameraHeightM / drop
+    return [
+      `地平线透视估算：相机离地 ${cameraHeightM} m；地平线行 ${horizonRowPx}px，目标接地点行 ${targetBaseRowPx}px，下沉 ${drop.toFixed(1)}px；像素焦距 ${focalRowsPx.toFixed(1)}px。`,
+      `水平地面距离 ≈ f·h / Δy = ${f2(distanceM)} m（约 ${f2(distanceM / 1000)} km）。`,
+      '前提：地面近似水平、目标接地点与相机同一高程基准、地平线是真实水平线、镜头无显著畸变/裁切。上坡下坡、俯仰误判、焦距未知都会显著改变结果；请给误差范围并用第二把尺子交叉校验。',
+    ].join('\n')
+  }
+  if (mode === 'uncertainty') {
+    const estimate = num(args, 'estimate', { min: -1e12, max: 1e12 })
+    const plusMinusPct = num(args, 'plusMinusPct', { min: 0, max: 1000, fallback: 20 })
+    const lo = estimate * (1 - plusMinusPct / 100)
+    const hi = estimate * (1 + plusMinusPct / 100)
+    const radius = Math.abs(estimate) * plusMinusPct / 100
+    return [
+      `不确定度换算：点估计 ${estimate}，相对误差 ±${plusMinusPct}%。`,
+      `区间 ≈ [${f2(lo)}, ${f2(hi)}]，半宽 ±${f2(radius)}。`,
+      '相对误差必须来自像素边界、焦距、已知尺寸与透视假设的传播；没有依据时不要给过窄区间。若区间跨越多个候选，结论只能写范围，不能伪装精确坐标。',
+    ].join('\n')
   }
   if (mode === 'shadow') {
     const heightM = num(args, 'knownSizeM', { min: 0.01, max: 1e5 })
@@ -109,7 +137,7 @@ function compute(args = {}) {
 
 export function createMeasureTools({ decorate = async text => text } = {}) {
   const tool = schema('tuxun_measure', '本地计算几何估算，不联网、不占配额。用于把截图中的像素/角度/影子等测量转成可复核、可引用的算式：mode=distance 由已知尺寸与角宽/pixels估算距离；mode=size 由距离与角宽估算尺寸；mode=angle 由像素与焦距/视场角算张角；mode=shadow 由物高与影长算太阳高度角（不是纬度）；mode=bearing 由相机朝向与画面内偏角算正北方位。像素换算要传 focalPx，或同时传 fovDeg 与 imageSizePx；不传 angles 就按小孔模型算。必须如实区分输入假设与输出估算，结果含误差提示；它不是测绘工具，也不能替代实地/卫星核对。', {
-    mode: { type: 'string', enum: ['distance', 'size', 'angle', 'shadow', 'bearing'], description: '计算类型，默认 distance' },
+    mode: { type: 'string', enum: ['distance', 'size', 'angle', 'shadow', 'bearing', 'horizon', 'uncertainty'], description: '计算类型，默认 distance' },
     knownSizeM: { type: 'number', description: 'distance：已知物体真实尺寸（m）；shadow：物高（m）' },
     distanceM: { type: 'number', description: 'size：已知距离（m）' },
     shadowLengthM: { type: 'number', description: 'shadow：影长（m）' },
@@ -120,6 +148,11 @@ export function createMeasureTools({ decorate = async text => text } = {}) {
     angleDeg: { type: 'number', description: '已给定的角宽（度），给出后不再由像素算' },
     headingDeg: { type: 'number', description: 'bearing：相机/镜头朝向（度，正北顺时针）' },
     offsetDeg: { type: 'number', description: 'bearing：目标在画面中相对镜头向右的偏角（度，左为负）' },
+    cameraHeightM: { type: 'number', description: 'horizon：相机离地高度（m），需说明是车窗、人眼、楼窗还是无人机等假设' },
+    horizonRowPx: { type: 'number', description: 'horizon：真实地平线在图像中的行坐标（px，向下增大）' },
+    targetBaseRowPx: { type: 'number', description: 'horizon：物体接地点/地面交点的行坐标（px，向下增大）' },
+    estimate: { type: 'number', description: 'uncertainty：距离/尺寸等待换算的点估计' },
+    plusMinusPct: { type: 'number', description: 'uncertainty：相对误差百分比（默认 20，表示 ±20%）' },
   })
   tool.execute = async (args = {}) => {
     try {

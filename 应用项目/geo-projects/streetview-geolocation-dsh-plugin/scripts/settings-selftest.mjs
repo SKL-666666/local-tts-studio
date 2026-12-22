@@ -20,14 +20,14 @@ process.env.DSH_TUXUN_POLICY_FILE = path.join(temp, 'quota-policy.json')
 const original = JSON.parse(await readFile(path.join(root, 'data', 'quota-policy.json'), 'utf8'))
 
 try {
-  assert.equal(tools.length, 14, '应保留原有 14 个工具')
+  assert.equal(tools.length, 15, '应保留 14 个原有工具并新增 tuxun_enum')
 
   // 1) 新字段校验与默认值
   const { toolCallLimit: _ignoredLimit, customPrompt: _ignoredPrompt, ...oldPolicy } = original
   const defaults = validatePolicyDocument(oldPolicy)
-  assert.equal(defaults.toolCallLimit, 40, '旧策略缺 toolCallLimit 时默认 40')
+  assert.equal(defaults.toolCallLimit, 0, '旧策略缺 toolCallLimit 时默认 0=不设次数上限，避免固定门槛打断推理')
   assert.equal(defaults.customPrompt, '', '旧策略缺 customPrompt 时默认空')
-  for (const bad of [0, 501, 1.5, 'many']) {
+  for (const bad of [-1, 501, 1.5, 'many']) {
     assert.throws(() => validatePolicyDocument({ ...original, toolCallLimit: bad }), /toolCallLimit/)
   }
   assert.throws(() => validatePolicyDocument({ ...original, customPrompt: 42 }), /customPrompt/)
@@ -71,8 +71,8 @@ try {
   assert.equal(status.timeBudget.toolCallsRemaining, 0)
   assert.equal(status.timeBudget.toolCallLevel, 'reached')
   const notice = formatTimeNotice(status.timeBudget)
-  assert.match(notice, /工具调用：本图已用 3\/3 次（余 0）/)
-  assert.match(notice, /【本图工具调用次数已达上限】/)
+  assert.match(notice, /工具调用：本图已用 3 次（上限 3 次，余 0 次）/)
+  assert.match(notice, /【用户自行设置了工具调用上限并已到达】/)
 
   // 4) 墙钟到点后所有非书签工具被拒；仅账本/配额查看可继续
   await savePolicyDocument({
@@ -135,7 +135,7 @@ try {
   assert.equal(nextCount, 2)
   const blockedByCount = await preExecute({ name: 'tuxun_kb_read' }, async () => { nextCount++; return { kind: 'allow' } })
   assert.equal(blockedByCount.kind, 'deny')
-  assert.match(blockedByCount.reason, /本图工具调用已达上限（4\/4 次）/)
+  assert.match(blockedByCount.reason, /用户设置了本图工具调用上限 4 次，现已用 4 次/)
   assert.equal(nextCount, 2, '次数到限后不得执行下一次工具')
   assert.match(sectionOptions.text(), /新的补充要求/)
   await savePolicyDocument({ ...original, customPrompt: '' })

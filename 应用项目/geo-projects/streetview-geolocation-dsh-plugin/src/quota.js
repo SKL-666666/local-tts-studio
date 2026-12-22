@@ -65,13 +65,13 @@ export function validatePolicyDocument(raw) {
   const dailyTimeMinutes = raw.dailyTimeMinutes === undefined ? 180 : Number(raw.dailyTimeMinutes)
   const timeWarnPercent = raw.timeWarnPercent === undefined ? 80 : Number(raw.timeWarnPercent)
   const enforceTimeBudget = raw.enforceTimeBudget === undefined ? true : raw.enforceTimeBudget
-  const toolCallLimit = raw.toolCallLimit === undefined ? 40 : Number(raw.toolCallLimit)
+const toolCallLimit = raw.toolCallLimit === undefined ? 0 : Number(raw.toolCallLimit)
   const customPrompt = raw.customPrompt === undefined ? '' : raw.customPrompt
   if (!Number.isInteger(perImageTimeMinutes) || perImageTimeMinutes < 1 || perImageTimeMinutes > 240) throw new QuotaError('quota-policy.json：perImageTimeMinutes 必须是 1–240 的整数（分钟）')
   if (!Number.isInteger(dailyTimeMinutes) || dailyTimeMinutes < 1 || dailyTimeMinutes > 1440) throw new QuotaError('quota-policy.json：dailyTimeMinutes 必须是 1–1440 的整数（分钟）')
   if (!Number.isInteger(timeWarnPercent) || timeWarnPercent < 50 || timeWarnPercent > 100) throw new QuotaError('quota-policy.json：timeWarnPercent 必须是 50–100 的整数（百分比）')
   if (typeof enforceTimeBudget !== 'boolean') throw new QuotaError('quota-policy.json：enforceTimeBudget 必须是 true 或 false')
-  if (!Number.isInteger(toolCallLimit) || toolCallLimit < 1 || toolCallLimit > 500) throw new QuotaError('quota-policy.json：toolCallLimit 必须是 1–500 的整数（每题工具调用上限）')
+if (!Number.isInteger(toolCallLimit) || toolCallLimit < 0 || toolCallLimit > 500) throw new QuotaError('quota-policy.json：toolCallLimit 必须是 0–500 的整数（0=不按次数拦截，鼓励高强度推理）')
   if (typeof customPrompt !== 'string') throw new QuotaError('quota-policy.json：customPrompt 必须是字符串')
   if (customPrompt.length > 4000) throw new QuotaError('quota-policy.json：customPrompt 不能超过 4000 字')
   if (!raw.services || typeof raw.services !== 'object' || Array.isArray(raw.services)) throw new QuotaError('quota-policy.json：services 必须为对象')
@@ -223,7 +223,8 @@ export function timeBudgetSnapshot(state, policy, nowMs = Date.now()) {
   const dailyRemainingSeconds = Math.max(0, dailyLimitSeconds - dailyUsedSeconds)
   const toolCallLimit = policy.toolCallLimit
   const toolCallsUsed = active ? (state.toolCalls?.[active.id] ?? 0) : 0
-  const toolCallsRemaining = active ? Math.max(0, toolCallLimit - toolCallsUsed) : toolCallLimit
+  const toolUnlimited = toolCallLimit === 0
+  const toolCallsRemaining = toolUnlimited ? null : (active ? Math.max(0, toolCallLimit - toolCallsUsed) : toolCallLimit)
   const level = (usedSeconds, limitSeconds) => {
     if (usedSeconds >= limitSeconds) return 'reached'
     if (usedSeconds >= limitSeconds * warnPercent / 100) return 'warning'
@@ -247,7 +248,8 @@ export function timeBudgetSnapshot(state, policy, nowMs = Date.now()) {
     toolCallsRemaining,
     perImageLevel: active ? level(perImageUsedSeconds, perImageLimitSeconds) : 'idle',
     dailyLevel: level(dailyUsedSeconds, dailyLimitSeconds),
-    toolCallLevel: active ? (toolCallsUsed >= toolCallLimit ? 'reached' : toolCallsUsed >= Math.ceil(toolCallLimit * warnPercent / 100) ? 'warning' : 'ok') : 'idle',
+    toolCallLevel: toolUnlimited || !active ? 'unlimited' : (toolCallsUsed >= toolCallLimit ? 'reached' : toolCallsUsed >= Math.ceil(toolCallLimit * warnPercent / 100) ? 'warning' : 'ok'),
+    toolUnlimited,
   }
 }
 
@@ -258,7 +260,7 @@ function minutesText(seconds) {
 /** 给模型看的单段预算提醒；所有图寻工具输出（ledger export 除外）都会附带当前值。 */
 export function formatTimeNotice(tb) {
   if (!tb?.active) return ''
-  const head = `时间预算：本图已用 ${minutesText(tb.perImageUsedSeconds)}/${tb.perImageMinutes} 分钟（余 ${minutesText(tb.perImageRemainingSeconds)}）；今日累计 ${minutesText(tb.dailyUsedSeconds)}/${tb.dailyMinutes} 分钟；提醒阈值 ${tb.warnPercent}%；到点闸门${tb.enforce ? '开启' : '关闭（仅提醒）'}。工具调用：本图已用 ${tb.toolCallsUsed}/${tb.toolCallLimit} 次（余 ${tb.toolCallsRemaining}）。`
+  const head = `时间预算：本图已用 ${minutesText(tb.perImageUsedSeconds)}/${tb.perImageMinutes} 分钟（余 ${minutesText(tb.perImageRemainingSeconds)}）；今日累计 ${minutesText(tb.dailyUsedSeconds)}/${tb.dailyMinutes} 分钟；提醒阈值 ${tb.warnPercent}%；到点闸门${tb.enforce ? '开启' : '关闭（仅提醒）'}。工具调用：本图已用 ${tb.toolCallsUsed} 次（${tb.toolUnlimited ? '不设次数上限，持续推理直到证据收口' : `上限 ${tb.toolCallLimit} 次，余 ${tb.toolCallsRemaining} 次`}）。`
   let action = ''
   if (tb.perImageLevel === 'reached') {
     action = tb.enforce
@@ -272,7 +274,7 @@ export function formatTimeNotice(tb) {
     action = '【时间预算接近上限】优先核对最关键的缺口，避免无边界的新查询；到点后停止新增外部查询并收束。'
   }
   if (tb.toolCallLevel === 'reached') {
-    action = '【本图工具调用次数已达上限】不要再调用任何工具；立即依据现有证据整理账本并给出结论（账本/配额查看工具除外）。确需增加请用户到左侧栏「图寻参数」提高每题工具调用上限或切换模式。'
+      action = '【用户自行设置了工具调用上限并已到达】这只是可选预算，不是“证据已够”的信号。不要低质量弃权：先用账本整理已有证据、反证与未解缺口，给出候选排序、置信度与 ≥10 km 可画范围；确需继续调用工具，请用户到左侧栏「图寻参数」把上限改为 0（不限）或提高次数。'
   } else if (tb.toolCallLevel === 'warning') {
     action = action || '【本图工具调用次数接近上限】只保留最关键的查询，优先整理证据并准备收束。'
   }
@@ -324,7 +326,7 @@ export async function checkToolCallBudget({ toolName } = {}) {
       return { allowed: false, counted: false, reason: 'per_image_time_exhausted', toolName: name, imageId: image.id, timeBudget: tb }
     }
     const used = state.toolCalls?.[image.id] ?? 0
-    if (used >= policy.toolCallLimit) {
+  if (policy.toolCallLimit > 0 && used >= policy.toolCallLimit) {
       return {
         allowed: false, counted: false, reason: 'tool_call_limit_exhausted', toolName: name, imageId: image.id,
         used, limit: policy.toolCallLimit,
@@ -333,12 +335,12 @@ export async function checkToolCallBudget({ toolName } = {}) {
     state.toolCalls ??= {}
     state.toolCalls[image.id] = used + 1
     const after = state.toolCalls[image.id]
-    if (after === policy.toolCallLimit) {
+  if (policy.toolCallLimit > 0 && after === policy.toolCallLimit) {
       pushAudit(state, { type: 'tool_call_limit_reached', imageId: image.id, tool: name, limit: policy.toolCallLimit })
     }
     return {
       allowed: true, counted: true, toolName: name, imageId: image.id,
-      used: after, remaining: Math.max(0, policy.toolCallLimit - after), limit: policy.toolCallLimit,
+    used: after, remaining: policy.toolCallLimit > 0 ? Math.max(0, policy.toolCallLimit - after) : null, limit: policy.toolCallLimit > 0 ? policy.toolCallLimit : null, unlimited: policy.toolCallLimit === 0,
       timeBudget: timeBudgetSnapshot(state, policy, now.getTime()),
     }
   })
@@ -346,7 +348,7 @@ export async function checkToolCallBudget({ toolName } = {}) {
 
 export function formatToolBudgetDenial(result) {
   if (result?.reason === 'tool_call_limit_exhausted') {
-    return `图寻预算闸门：本图工具调用已达上限（${result.used}/${result.limit} 次），本次 ${result.toolName} 未执行。不要继续调用工具；立即依据现有证据用 tuxun_ledger 整理并给出当前最可靠结论。确需加次数请用户到左侧栏「图寻参数」提高上限或切换模式。`
+    return `图寻预算闸门：用户设置了本图工具调用上限 ${result.limit} 次，现已用 ${result.used} 次，本次 ${result.toolName} 未执行。预算限制不等于推理完成：先用 tuxun_ledger 整理证据与缺口并给出最佳候选、置信度、误差范围和 ≥10 km 可画范围；需要继续时请用户到左侧栏「图寻参数」把上限改为 0（不限）或提高次数，不要直接放弃。`
   }
   if (result?.reason === 'per_image_time_exhausted' || result?.reason === 'daily_time_exhausted') {
     return `图寻时间闸门：本题已到点（单图 ${minutesText(result.timeBudget?.perImageUsedSeconds ?? 0)}/${result.timeBudget?.perImageMinutes ?? '—'} 分钟；今日 ${minutesText(result.timeBudget?.dailyUsedSeconds ?? 0)}/${result.timeBudget?.dailyMinutes ?? '—'} 分钟），本次 ${result.toolName} 未执行。停止新增查询，立即用现有证据收束并给出结论；确需加时请用户到左侧栏「图寻参数」调整。`
@@ -532,7 +534,7 @@ export function formatQuotaStatus(status) {
     `图寻配额闸门｜${status.day}（${status.timezone}）`,
     `今日图片任务：${status.imagesUsed}/${status.dailyImageLimit}${status.activeImage ? `；当前 ${status.activeImage.id}《${status.activeImage.title}》` : '；暂无当前图片'}`,
     formatTimeNotice(status.timeBudget) || `时间预算：单图 ${status.timeBudget?.perImageMinutes ?? '—'} 分钟；今日 ${minutesText(status.timeBudget?.dailyUsedSeconds ?? 0)}/${status.timeBudget?.dailyMinutes ?? '—'} 分钟（暂无当前图片计时）。`,
-    `本图工具调用上限 ${status.toolCallLimit} 次（账本与配额查看不计次）；自定义补充提示词${status.customPrompt ? `已设置 ${status.customPrompt.length} 字` : '未设置'}。`,
+    `${status.toolCallLimit > 0 ? `本图工具调用上限 ${status.toolCallLimit} 次` : '本图工具调用不设硬次数上限（0=持续推理；账本与配额查看不计次）'}；自定义补充提示词${status.customPrompt ? `已设置 ${status.customPrompt.length} 字` : '未设置'}。`,
     '服务预算（本地统计，调用前须 acquire 预留）：',
   ]
   for (const [name, s] of Object.entries(status.services)) {

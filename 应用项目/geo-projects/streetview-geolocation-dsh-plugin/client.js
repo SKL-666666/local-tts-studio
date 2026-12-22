@@ -106,7 +106,7 @@ window.__ModuleLoader__.load({
         dailyImageLimit: String(policy?.dailyImageLimit ?? ''),
         perImagePercent: Number.isFinite(percent) ? String(Number(percent.toFixed(4))) : '',
         perImageTimeMinutes: String(policy?.perImageTimeMinutes ?? 15),
-        toolCallLimit: String(policy?.toolCallLimit ?? 40),
+  toolCallLimit: String(policy?.toolCallLimit ?? 0),
         dailyTimeMinutes: String(policy?.dailyTimeMinutes ?? 180),
         timeWarnPercent: String(policy?.timeWarnPercent ?? 80),
         enforceTimeBudget: policy?.enforceTimeBudget !== false,
@@ -300,9 +300,9 @@ window.__ModuleLoader__.load({
 
     const MODE_PRESETS = [
       { id: 'quick', name: '快速', desc: '5 分钟 · 15 次工具调用', values: { perImageTimeMinutes: 5, toolCallLimit: 15, dailyTimeMinutes: 120 } },
-      { id: 'standard', name: '标准', desc: '15 分钟 · 40 次工具调用', values: { perImageTimeMinutes: 15, toolCallLimit: 40, dailyTimeMinutes: 180 } },
-      { id: 'deep', name: '深挖', desc: '30 分钟 · 90 次工具调用', values: { perImageTimeMinutes: 30, toolCallLimit: 90, dailyTimeMinutes: 360 } },
-      { id: 'marathon', name: '长考', desc: '60 分钟 · 180 次工具调用', values: { perImageTimeMinutes: 60, toolCallLimit: 180, dailyTimeMinutes: 720 } },
+  { id: 'standard', name: '标准', desc: '15 分钟 · 不限工具次数', values: { perImageTimeMinutes: 15, toolCallLimit: 0, dailyTimeMinutes: 180 } },
+  { id: 'deep', name: '深挖', desc: '30 分钟 · 不限工具次数', values: { perImageTimeMinutes: 30, toolCallLimit: 0, dailyTimeMinutes: 360 } },
+  { id: 'marathon', name: '长考', desc: '60 分钟 · 不限工具次数', values: { perImageTimeMinutes: 60, toolCallLimit: 0, dailyTimeMinutes: 720 } },
     ]
 
     function activeModeOf(draft) {
@@ -452,7 +452,7 @@ window.__ModuleLoader__.load({
                   { className: 'txp-card' },
                   h('div', { className: 'txp-card-head' },
                     h('h2', { className: 'txp-card-title' }, '每题限制'),
-                    h('span', { className: 'txp-muted' }, '硬上限 · 到点/到限后模型必须收束作答'),
+        h('span', { className: 'txp-muted' }, '时间预算到点可暂停；工具次数填 0 表示不限次，不因固定次数提前收工'),
                   ),
                   h(
                     'div',
@@ -462,8 +462,8 @@ window.__ModuleLoader__.load({
                       onChange: setField('perImageTimeMinutes'), hint: '开案到封案的墙钟时间；到点后停止新的工具调用，提醒模型用现有证据作答。',
                     }),
                     h(NumField, {
-                      label: '每题工具调用上限（次）', value: draft.toolCallLimit, min: 1, max: 500, step: 1,
-                      onChange: setField('toolCallLimit'), hint: '联网搜索、读图、知识库、地理数据等都计次；账本与配额查看不计次。',
+        label: '每题工具调用提醒上限（次，0=不限）', value: draft.toolCallLimit, min: 0, max: 500, step: 1,
+        onChange: setField('toolCallLimit'), hint: '默认不限次，鼓励高强度推理；填正整数才作为可选预算硬上限。账本与配额查看不计次。',
                     }),
                   ),
                 ),

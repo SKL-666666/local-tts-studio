@@ -1,6 +1,9 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.19.2`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.20.0`。它提供：
+
+- **0.20.0 高强度推理协议（20 条硬规则）**：先读图、找参照、量几何、读文字、做文字检索，再用地图/卫星/路网/地形/脚本检验。明确证据分级、模糊文字只记猜读、先验与诊断力、去重独立性、反证优先、保留最强竞争、已知尺寸测距、相机几何、多尺校验、可审计测量、先查前预测与淘汰线、置信与误差、**禁止弃权并保底给出 ≥10 km 可画候选范围**、卡住自动转枚举、由粗到细、廉价剪枝、Top-K 地理分散、时间反演、工具路由与重复无效检测、最终地物一致性核验。最终要过卫星和路网核验；明显矛盾默认怀疑地方找错并阻断封案。
+- **工具次数不再默认卡死**：`toolCallLimit` 默认改为 `0=不限次`，只保留用户自选的正整数上限；到点也只暂停外部查询而不许低质量交卷，可改用读图、测量、本地枚举继续收束。
 
 0. **0.19.2 只纠正提示词中的反向图搜导向**：撤销 0.19.0 的搜索次数硬上限（不限制工具调用次数，允许有目的的大规模枚举）；仅明确反向图搜不是默认或主要推理手段，只在清晰可命名的局部目标且确需辨认时使用，不应因整图猜不出而习惯性上传整图/模糊图或反复刷图；普通文字搜索、读图、知识库、路网/卫星/地形与脚本枚举仍按需要充分使用。
 1. **「图寻模式」Agent 预设**：街景定位分析提示词；先观察、先大后小、查知识库、记录证据、诚实表达把握度。**不再阉割默认编程工具**：保留 `pwsh`/`bash`、可写完整文件工具、`fs-search`、`jobs`、`agent-instructions` 与时区上下文，可写 Node/Python 脚本做大规模枚举、批量计算与反证；提示词明确要求不要吝惜免费/免 Key 或限制少的额度，在配额预算内积极调用，但不能绕过闸门或刷额度。
@@ -12,7 +15,7 @@
 7. **真实外部地理数据工具（0.6.0 新增，0.9.0 增强）**：模型可直接调用 `tuxun_geocode`（地名↔坐标/行政区）、`tuxun_roads`（Overpass 路网；0.9.0 起同时返回每条路最近路段的轴线走向 0–359°/正北顺时针及最近点距离，用于与截图路口几何匹配）、`tuxun_terrain`（高程网格/坡度；可从矩阵自算山脊仰角轮廓）、`tuxun_satellite`（卫星影像裁片存本地图路径）、`tuxun_streetview`（KartaView 众包街景照片）；工具内部联网前自动登记配额，卫星/街景下载后用图像读取工具看图。不填 Key 即可用；另新增 **`tuxun_reverse_image`（0.10.0）**：对本地裁剪图做百度识图反查，返回识别出的实体/主题、相同或近同图源标题+链接、相似图片所在页面；自动预占 `reverse_image` 配额。它用本机无头 Chrome/Edge 现场生成百度 ACS 令牌后直接上传图片，不通过浏览器上传；Mapillary（需 token）仍未接入。图搜结果只是线索（可能被搬运、广告或错配），必须先写清假设再用于查证。
    - **0.16.0 自动裁切放大与主动几何**：新增本地工具 `tuxun_image_view`（`region=auto` 自动给四角重叠裁片+中心放大；可指定区域/比例重裁、enhance 只用于辨字）。`tuxun_satellite`、`tuxun_streetview` 保存原图后自动生成同款裁片并在返回中列出路径；用本机 Python+Pillow，不上传不联网，处理失败只显示「自动裁切放大不可用」不影响原图。路网工具可传 `observedAxes` 自动比较无向路轴匹配分；地形工具自动输出八方位最大仰角/最高采样点，并可传 `eyeHeightM`。提示词要求把这种正向预测提前写出来，并与反方预测/实测结果核对。
    - **0.9.0 工具实战方法**：系统提示词和工具说明写清四类数据的用法与判定标准——路网把截图路口走向/岔路拓扑与工具返回轴线比较；卫星用于核对城镇形态、桥/河、建筑与院落布局（必须先读图）；地形用于把高程矩阵按相对中心方位与距离换算为仰角轮廓；街景只在前几步把候选缩到具体路口/街段后作最终确认。强调先写可证伪预测、再查询、写回账本；禁止拿几个候选城镇各跑一遍后把“有路/有山/查询成功”当成定位证据。
-8. **简版参数面板、每题工具调用上限与自定义补充提示词（0.19.0）**：左侧栏「图寻设置」默认只显示常用模式（快速 / 标准 / 深挖 / 长考）、每题时长上限、每题工具调用上限（默认 40 次，1–500）与自定义补充提示词（≤4000 字）；其他配额、服务开关和 Key 收进「高级设置」。每题到点或工具调用到限后，`tools/pre-execute` 会直接拒绝新工具执行（账本与配额查看豁免），模型必须用现有证据收束；自定义补充提示词经 `systemPrompt` 动态段附在末尾，修改保存后下一条模型请求即生效。详见下方「可调参数与每题限制」。
+8. **简版参数面板、每题工具调用上限与自定义补充提示词（0.19.0）**：左侧栏「图寻设置」默认只显示常用模式（快速 / 标准 / 深挖 / 长考）、每题时长上限、每题工具调用上限（默认 40 次，1–500）与自定义补充提示词（≤4000 字）；其他配额、服务开关和 Key 收进「高级设置」。时间到点且闸门开启时会暂停新工具；工具次数默认不限，只有用户显式填正整数才启用该可选上限，且不把到限当成“证据已够”；自定义补充提示词经 `systemPrompt` 动态段附在末尾，修改保存后下一条模型请求即生效。详见下方「可调参数与每题限制」。
 9. **服务 Key 自动通道（0.8.0 更新）**：左侧「图寻设置」里可填写百度全景 AK、KartaView Access Token、TomTom API Key、OpenTopography API Key，每个输入框下方都有官方获取链接。不填任何 Key 时照旧自动走免 Key 通道。填了 Key 就直接优先用 Key 主源（百度全景限中国大陆坐标优先，KartaView Token 全球优先，TomTom 卫星优先，OpenTopography COP30 30 米地形优先，地形主源半径限 ≤10 km）；Key 通道本地配额闸门未放行或请求失败时，自动回退对应免 Key 通道并在结果中说明。Key 只存本机 `data/provider-keys.json`（已忽略 Git，权限 0600，GET 不回传明文），也支持环境变量 `DSH_TUXUN_BAIDU_AK`、`DSH_TUXUN_KARTAVIEW_TOKEN`、`DSH_TUXUN_TOMTOM_KEY`、`DSH_TUXUN_OPEN_TOPO_KEY`（环境变量优先）。**路网 Key 主源仍未接入**；`tuxun_roads` 目前只有 Overpass 免 Key 通道。**Esri World Imagery 已接入**（`tuxun_satellite` 免 Key 备选）；**OpenTopography 已接入 Key 主源**；**Copernicus GLO-30 Public（AWS S3 COG）尚未接入**，当前只通过 OpenTopography 的 COP30 或 Open-Meteo 间接使用 Copernicus DEM 数据。
 10. **0.19.1 客户端同步修复**：`sidebarRightTabs.register` 的 `guide` 必须是带 `id` 的条目数组；0.18–0.19.0 把单个对象传进去，触发了 `entries.map is not a function`，导致整个浏览器端模块回滚，左侧「图寻设置」和右侧「图寻地点图」入口一起消失。现已改为 `guide: [{ id: 'dsh-tuxun-knowledge.map', ... }]`，并加入离线回归断言；Host 数据与启用状态不受影响。
 
@@ -98,7 +101,7 @@
 | `tuxun_kb_search` | 检索 253 篇可读正文；返回标题、slug、路径、链接、摘录、模糊扩展、检索强度（强/中/弱/无）和弱命中/无命中时的 Bing/百度外搜建议 | `query` 必填；`mode`：`smart` 默认 / `all` 每词命中 / `phrase` 整句 / `regex` 正则 / `title` 标题目录；`limit` 1–10，默认 5 |
 | `tuxun_kb_read` | 读文章；可用 slug、唯一标题片段或语雀链接；长文分段读；不可读文档会说明原因 | `ref` 必填；`offset` 已读字数，默认 0；`limit` 200–20000，默认 8000 |
 | `tuxun_kb_catalog` | 不带 `query` 看顶级目录；带 `query` 按标题/路径找条目；共 262 篇 DOC（另 43 目录分组、6 外链） | `query` 可选；`limit` 1–200，默认 60 |
-| `tuxun_ledger` | 证据账本：`open` / `add_hypothesis` / `add_evidence` / `update_evidence` / `update_hypothesis` / `add_next_check` / `add_measurement` / `add_counter_check` / `status` / `export` / `close`；`status` 显示证据硬度、计量与反证审计及封案闸门 | `action` 必填；`add_evidence` 必须带 `kind`（fact/document/inference/snippet/impression/absence）及可靠度/尺度/适用条件；`add_measurement` 需 `name/reference/measured/conclusion`；`add_counter_check` 需 `hypothesis/prediction/test/result`；`coverage` 标候选覆盖先验；`close` 可用 `acknowledgeWeak=true` 确认低置信封案 |
+| `tuxun_ledger` | 证据账本：`open` / `add_hypothesis` / `add_evidence` / `update_evidence` / `update_hypothesis` / `add_next_check` / `add_measurement` / `add_counter_check` / `status` / `export` / `close`；`status` 显示证据硬度、计量与反证审计及封案闸门 | `action` 必填；`add_evidence` 必须带 `kind`（fact/document/inference/snippet/impression/absence）及可靠度/尺度/适用条件；`add_measurement` 需 `name/reference/measured/conclusion`；`add_counter_check` 需 `hypothesis/prediction/test/result`；`add_verification` 需 `hypothesis/dataKind(roads/satellite/terrain/streetview)/prediction/observed/result(supports/contradicts/inconclusive)`，记录最终地物核验；`coverage` 标候选覆盖先验；`close` 可用 `acknowledgeWeak=true` 确认低置信封案 |
 | `tuxun_quota` | 配额与时间闸门：`status` 看额度/时间；`start_image` 新图片任务（结束上一张计时）；`acquire` 预占（服务停用或开启闸门时时间到点会拒）；`approve` 登记用户同意后的超额；`finish_image` 提前结束计时 | `action` 必填；`service`、`units`、`purpose`/`note` |
 | `tuxun_geocode` | 地名↔坐标/行政区；内部自动扣 1 次 `geocode` 配额 | `action`: `search` 用 `query`/`count`/`language`；`reverse` 用 `latitude`/`longitude` |
 | `tuxun_roads` | Overpass 查询坐标周围 OSM 道路；输出路名、ref、等级、路面、限速、单行、桥隧、最近路段轴向与最近点相对中心方位；`observedAxes` 自动算轴对齐匹配分；自动扣 `road` 配额 | `latitude`、`longitude` 必填；`radiusM` 20–2000 默认 300；`limit` 5–100 默认 35；`observedAxes` 如 `35,105`；`toleranceDeg` 2–45 默认 12 |
@@ -106,7 +109,8 @@
 | `tuxun_satellite` | 有 TomTom Key 时优先 Orbis Satellite 单瓦片，额度未放行或失败自动回退 Esri World Imagery；存原图并自动生成 5 张细节裁片路径；自动扣 `satellite_key` 或 `satellite` 配额；之后必须读图 | `latitude`、`longitude` 必填；`spanM` 100–5000 默认 700；`size` 256–2048 默认 1024 |
 | `tuxun_streetview` | 中国区坐标且配百度 Key 时优先百度全景；否则 KartaView Key 主源→KartaView 公开接口免 Key 保底；存原图并自动生成 5 张细节裁片路径；自动扣对应配额；之后必须读图 | `latitude`、`longitude` 必填；`zoomLevel` 12–18 默认 16；`limit` 1–8 默认 5；`download` 默认 true；`pick` 可选 0 起下标 |
 | `tuxun_image_view` | 本地裁切放大用户截图/已有图，不上传、不联网、不扣外部配额；auto 生成 5 张细节块，可选区重裁、enhance 辨字；需要本机 Python+Pillow，失败只给警告 | `path` 必填；`region` auto/center/topleft/topright/bottomleft/bottomright/custom；`target` 256–2048 默认 1024；`enhance`；custom 加 `x0,y0,x1,y1` |
-| `tuxun_measure` | 本地几何/影子/方位换算，不联网不扣配额：由物宽与视角求距离、由距离与视角求尺寸、像素求视角、影长求太阳高度角、航向求绝对方位 | `mode`：distance/size/angle/shadow/bearing；按模式给 `knownSizeM`、`angleDeg`、`distanceM`、`pixelSize`、`focalPx` 或 `fovDeg`+`imageSizePx`、`shadowLengthM`、`headingDeg`+`offsetDeg` |
+| `tuxun_measure` | 本地几何/影子/方位换算，不联网不扣配额：物宽+视角求距离、距离+视角求尺寸、像素求视角、影长求太阳高度角、航向求方位；新增地平线测距与误差区间 | `mode`：distance/size/angle/shadow/bearing/horizon/uncertainty；常规参数同上；`horizon` 给 `cameraHeightM/horizonRowPx/targetBaseRowPx/focalPx`；`uncertainty` 给 `estimate/plusMinusPct` |
+| `tuxun_enum` | 本地枚举与候选地理分散，不联网不扣配额；`plan` 算网格规模/朝向评估量/批次；`points` 列待评估点；`cluster` 把同地重复候选合并为一个簇，防止凑数 | `action` 必填；`plan/points` 给 `minLat/maxLat/minLon/maxLon/spacingKm/headingStepDeg/maxBatch`；`cluster` 给 `candidates[{lat,lon,score,label}]/radiusKm/topK` |
 | `tuxun_landmarks` | Wikipedia/Commons 周边条目与图片检索，返回标题、距离、坐标、摘要及许可；自动扣 `other` 配额；属于候选旁证而非已匹配地标 | `latitude`、`longitude` 必填；`source`：wikipedia 默认 / commons；`lang` 默认 en；`radiusM` 100–10000 默认 3000；`limit` 1–20 默认 8 |
 | `tuxun_reverse_image` | 百度识图反向图片搜索：上传本地裁剪图，返回识别实体、相同/近同图源标题+链接、相似图片所在页面；自动扣 `reverse_image` 配额；仅作线索 | `imagePath` 必填（本地 JPG/PNG/WebP/GIF/BMP，≤5 MB）；`maxResults` 1–15 默认 8 |
 

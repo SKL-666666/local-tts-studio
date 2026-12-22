@@ -36,6 +36,8 @@ const COUNTER_CHECK_RESULTS = {
   refuted: { label: '反证成立/首选被推翻', pass: false },
   inconclusive: { label: '无区分力/尚无结论', pass: false },
 }
+const VERIFICATION_KINDS = { roads: '路网', satellite: '卫星/航拍', terrain: '地形', streetview: '街景' }
+const VERIFICATION_RESULTS = { supports: '基本吻合/支持', contradicts: '明显矛盾/应怀疑找错', inconclusive: '无覆盖/无法判断' }
 
 function text(value) {
   return String(value ?? '').trim()
@@ -334,6 +336,17 @@ export function auditLedgerDetailed(c) {
       if (!checks.some(n => n.result === 'survived')) {
         add(true, `首选 [${h.id}] ${h.label} 没有一项结果为 survived 的针对性反证检验。请用 add_counter_check 写明“若答案是另一候选，画面/数据哪一处会不同”，实际查证并记录结果；否则只能按低置信候选披露。`)
       }
+      const verifications = (c.verifications ?? []).filter(v => v.hypothesisId === h.id)
+      const contradicted = verifications.filter(v => v.result === 'contradicts')
+      if (contradicted.length) {
+        add(false, `最终地物核验 ${contradicted.map(v => `${v.id}(${VERIFICATION_KINDS[v.kind]})`).join('、')} 与首选 [${h.id}] ${h.label} 明显矛盾；这通常意味着地方找错了，必须降权/改候选或解释矛盾后再封案。`)
+      }
+      if (!verifications.some(v => v.kind === 'roads' && (v.result === 'supports' || v.result === 'contradicts'))) {
+        add(true, `首选 [${h.id}] ${h.label} 尚缺路网最终核验：请用 tuxun_roads 对照道路走向/岔口拓扑是否吻合，再用 tuxun_ledger add_verification kind=roads 记录预测、实际与判定。`)
+      }
+      if (!verifications.some(v => v.kind === 'satellite' && (v.result === 'supports' || v.result === 'contradicts'))) {
+        add(true, `首选 [${h.id}] ${h.label} 尚缺卫星最终核验：请用 tuxun_satellite 对照山体大致走向、水体位置、建筑与道路格局是否对应，再用 tuxun_ledger add_verification kind=satellite 记录；工具查询成功不等于地物吻合。`)
+      }
     } else if (h.status === 'uncertain') {
       const total = sup.hard + sup.medium + sup.soft + sup.ungraded + rej.hard + rej.medium + rej.soft + rej.ungraded
       if (!total) add(false, `候选 [${h.id}] ${h.label} 处于 uncertain，却没有任何支持或反对证据；不能只空挂一个备选以示谨慎，请给至少一条支持/反证，或说明它为何被排除后改为 rejected。`)
@@ -405,6 +418,7 @@ export async function openCase({ title } = {}) {
       nextChecks: [],
       measurements: [],
       counterChecks: [],
+      verifications: [],
     }
     state.cases.push(c)
     state.activeCaseId = c.id
@@ -657,6 +671,33 @@ export async function addCounterCheck({ hypothesis: target, prediction, test: ch
   })
 }
 
+/**
+ * 最终一致性核验：卫星/路网回答的是“山体方向、道路走向、水体与建筑位置是否对得上”，
+ * 不是拿候选点直接宣布答案。这里只保存可复核的预测与实际观测，不把工具成功当作支持。
+ */
+export async function addVerification({ hypothesis: target, kind, prediction, observed, result, note } = {}) {
+  const wanted = requireText(target, 'hypothesis（要做最终核验的候选标签或编号）')
+  const k = String(kind ?? '').trim().toLowerCase()
+  if (!VERIFICATION_KINDS[k]) throw new LedgerError('kind 只能是 roads / satellite / terrain / streetview')
+  const verdict = String(result ?? '').trim().toLowerCase()
+  if (!VERIFICATION_RESULTS[verdict]) throw new LedgerError('result 只能是 supports / contradicts / inconclusive')
+  return withState(FILE, INITIAL, state => {
+    const c = activeCase(state)
+    const h = c.hypotheses.find(x => x.id.toLowerCase() === wanted.toLowerCase() || x.label.toLowerCase() === wanted.toLowerCase())
+    if (!h) throw new LedgerError(`没有候选 ${wanted}；先 add_hypothesis 登记再做最终核验`)
+    const v = {
+      id: `f${nextCounter(c, 'f')}`, hypothesisId: h.id, kind: k,
+      prediction: requireText(prediction, 'prediction（若候选为真，山体方向/道路走向/水体/建筑位置应是什么样）'),
+      observed: requireText(observed, 'observed（实际在卫星或路网上看到了什么，点出了哪些地物）'),
+      result: verdict, note: text(note), createdAt: nowIso(),
+    }
+    c.verifications ??= []
+    c.verifications.push(v)
+    c.updatedAt = v.createdAt
+    return { case: c, verification: v, hypothesis: h }
+  })
+}
+
 export function formatLedger(c) {
   if (!c) return '图寻证据账本：还没有打开推断案。先调用 tuxun_ledger action="open" title="图片/线索简述"。'
   const lines = [`图寻证据账本｜${c.title}（${c.id}，${c.status}）`]
@@ -705,6 +746,13 @@ export function formatLedger(c) {
     for (const n of c.counterChecks) {
       const target = hypById.get(n.hypothesisId)?.label ?? n.hypothesisId
       lines.push(`- [${n.id}] 目标 ${target}｜${COUNTER_CHECK_RESULTS[n.result]?.label ?? n.result}｜预测：${n.prediction}｜查证：${n.test}${n.note ? `｜备注：${n.note}` : ''}`)
+    }
+  }
+  if (c.verifications?.length) {
+    lines.push(`最终地物核验（${c.verifications.length}）：`)
+    for (const v of c.verifications) {
+      const target = hypById.get(v.hypothesisId)?.label ?? v.hypothesisId
+      lines.push(`- [${v.id}] 目标 ${target}｜${VERIFICATION_KINDS[v.kind]}｜${VERIFICATION_RESULTS[v.result]}｜预测：${v.prediction}｜实际：${v.observed}${v.note ? `｜备注：${v.note}` : ''}`)
     }
   }
   const warnings = auditLedger(c)
