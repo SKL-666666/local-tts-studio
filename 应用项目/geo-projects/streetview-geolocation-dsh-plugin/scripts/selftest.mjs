@@ -32,11 +32,8 @@ try {
   assert.match(patch, /tool-tuxun-ui[\s\S]*?uiOnly: true/)
   assert.match(
     patch,
-    /1\. \*\*独立读图（先做足，禁止先搜）\*\*[\s\S]*?2\. \*\*验证性外搜（不是主推理；到限即停）\*\*[\s\S]*?3\. \*\*调用知识库\*\*[\s\S]*?4\. 查询数据[\s\S]*?5\. 确定位置/,
+    /1\. 分析图片[\s\S]*?2\. 引擎搜索[\s\S]*?3\. 调用知识库[\s\S]*?4\. 查询数据[\s\S]*?5\. 确定位置/,
   )
-  assert.match(patch, /未完成独立观察前不得调用 web_search\/web_fetch\/tuxun_reverse_image/)
-  assert.match(patch, /每题 web_search\+web_fetch 合计 6 次、反向图搜 2 次/)
-  assert.match(patch, /禁止拿整幅图或模糊截图反复百度识图/)
   assert.match(patch, /至少落到一级行政区\/地级市[\s\S]*?100 米内范围[\s\S]*?10 米级/)
   // 图寻模式不能阉割默认编程工具，且要提醒模型在预算内大胆用额度与大范围脚本枚举。
   assert.match(patch, /name: '@deepseek-ai\/dsh-tool-pwsh'/)
@@ -47,8 +44,6 @@ try {
   assert.match(patch, /不要怜惜额度/)
   assert.match(patch, /大规模枚举与批处理/)
   const clientSource = await readFile(path.join(root, 'client.js'), 'utf8')
-  assert.match(clientSource, /每题联网搜索上限（次）/)
-  assert.match(clientSource, /每题反向图搜上限（次）/)
   assert.match(clientSource, /label: '图寻设置'/, '左侧栏应保留图寻设置入口')
   assert.match(clientSource, /id: MAP_TAB_ID/, '右侧栏应保留图寻地点图标签页')
   assert.match(

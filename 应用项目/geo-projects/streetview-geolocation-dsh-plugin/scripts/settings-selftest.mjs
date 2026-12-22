@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  checkToolCallBudget, formatQuotaStatus, formatTimeNotice, formatToolBudgetDenial, getQuotaStatus, readPolicyDocument, readSupplementPrompt,
+  checkToolCallBudget, formatTimeNotice, getQuotaStatus, readPolicyDocument, readSupplementPrompt,
   savePolicyDocument, startImage, validatePolicyDocument,
 } from '../src/quota.js'
 import { registerRuntimeControls, tools } from '../src/index.js'
@@ -26,20 +26,12 @@ try {
   const { toolCallLimit: _ignoredLimit, customPrompt: _ignoredPrompt, ...oldPolicy } = original
   const defaults = validatePolicyDocument(oldPolicy)
   assert.equal(defaults.toolCallLimit, 40, '旧策略缺 toolCallLimit 时默认 40')
-  assert.equal(defaults.maxWebSearchPerImage, 6, '旧策略缺 maxWebSearchPerImage 时默认 6')
-  assert.equal(defaults.maxReverseImagePerImage, 2, '旧策略缺 maxReverseImagePerImage 时默认 2')
   assert.equal(defaults.customPrompt, '', '旧策略缺 customPrompt 时默认空')
   for (const bad of [0, 501, 1.5, 'many']) {
     assert.throws(() => validatePolicyDocument({ ...original, toolCallLimit: bad }), /toolCallLimit/)
   }
   assert.throws(() => validatePolicyDocument({ ...original, customPrompt: 42 }), /customPrompt/)
   assert.throws(() => validatePolicyDocument({ ...original, customPrompt: '字'.repeat(4001) }), /customPrompt/)
-  for (const bad of [-1, 51, 1.5, 'many']) {
-    assert.throws(() => validatePolicyDocument({ ...original, maxWebSearchPerImage: bad }), /maxWebSearchPerImage/)
-  }
-  for (const bad of [-1, 21, 1.5, 'many']) {
-    assert.throws(() => validatePolicyDocument({ ...original, maxReverseImagePerImage: bad }), /maxReverseImagePerImage/)
-  }
 
   // 2) 原子保存并从策略文件动态读取补充提示词
   const saved = await savePolicyDocument({
@@ -149,38 +141,6 @@ try {
   await savePolicyDocument({ ...original, customPrompt: '' })
   assert.equal(sectionOptions.text(), '', '清除补充提示词后动态段应返回空')
 
-  // 6) 视觉优先专项闸门：普通外搜与反向图搜分开计次，到限拒绝且不消耗总工具额度
-  await savePolicyDocument({
-    ...original, perImageTimeMinutes: 15, dailyTimeMinutes: 180, toolCallLimit: 30,
-    maxWebSearchPerImage: 2, maxReverseImagePerImage: 1, customPrompt: '',
-  })
-  await startImage({ title: '视觉优先专项预算自检' })
-  assert.equal((await checkToolCallBudget({ toolName: 'web_search' })).webSearchUsed, 1)
-  assert.equal((await checkToolCallBudget({ toolName: 'web_fetch' })).webSearchUsed, 2)
-  const webDenied = await checkToolCallBudget({ toolName: 'web_search' })
-  assert.equal(webDenied.allowed, false)
-  assert.equal(webDenied.reason, 'web_search_limit_exhausted')
-  assert.match(formatToolBudgetDenial(webDenied), /本图普通联网搜索\/网页读取已达上限（2\/2 次）/)
-  assert.equal(formatToolBudgetDenial(webDenied).includes('未执行'), true)
-  // 到达外搜上限不影响读图、知识库、地理数据；也不把被拒绝的尝试计入总次数
-  assert.equal((await checkToolCallBudget({ toolName: 'tuxun_image_view' })).allowed, true)
-  assert.equal((await checkToolCallBudget({ toolName: 'tuxun_kb_search' })).allowed, true)
-  assert.equal((await checkToolCallBudget({ toolName: 'tuxun_roads' })).allowed, true)
-  assert.equal((await checkToolCallBudget({ toolName: 'tuxun_reverse_image' })).reverseImageUsed, 1)
-  const reverseDenied = await checkToolCallBudget({ toolName: 'tuxun_reverse_image' })
-  assert.equal(reverseDenied.allowed, false)
-  assert.equal(reverseDenied.reason, 'reverse_image_limit_exhausted')
-  assert.match(formatToolBudgetDenial(reverseDenied), /本图反向图搜已达上限（1\/1 次）/)
-  const searchStatus = await getQuotaStatus()
-  assert.equal(searchStatus.timeBudget.webSearchUsed, 2)
-  assert.equal(searchStatus.timeBudget.reverseImageUsed, 1)
-  assert.equal(searchStatus.timeBudget.toolCallsUsed, 6, '被专项闸门拒绝的调用不计入总工具次数')
-  const searchNotice = formatTimeNotice(searchStatus.timeBudget)
-  assert.match(searchNotice, /联网搜索：2\/2 次（余 0）/)
-  assert.match(searchNotice, /反向图搜：1\/1 次（余 0）/)
-  assert.match(searchNotice, /停止 web_search\/web_fetch/)
-  assert.match(formatQuotaStatus(searchStatus), /普通联网搜索\/网页读取合计 2 次、反向图搜 1 次/)
-
   console.log(JSON.stringify({
     ok: true,
     tools: tools.length,
@@ -190,9 +150,6 @@ try {
     timeGateBlocksTools: true,
     dynamicPromptOrder: sectionOptions.order,
     dynamicPromptCleared: true,
-    webSearchLimit: defaults.maxWebSearchPerImage,
-    reverseImageLimit: defaults.maxReverseImagePerImage,
-    visualPriorityGate: true,
   }))
 } finally {
   await rm(temp, { recursive: true, force: true })

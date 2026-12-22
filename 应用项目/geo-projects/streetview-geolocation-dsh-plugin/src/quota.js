@@ -30,8 +30,6 @@ const INITIAL = {
   activeImageId: null,
   imageUsage: {},
   toolCalls: {},
-  searchCalls: {},
-  reverseCalls: {},
   approvals: {},
   audit: [],
 }
@@ -68,16 +66,12 @@ export function validatePolicyDocument(raw) {
   const timeWarnPercent = raw.timeWarnPercent === undefined ? 80 : Number(raw.timeWarnPercent)
   const enforceTimeBudget = raw.enforceTimeBudget === undefined ? true : raw.enforceTimeBudget
   const toolCallLimit = raw.toolCallLimit === undefined ? 40 : Number(raw.toolCallLimit)
-  const maxWebSearchPerImage = raw.maxWebSearchPerImage === undefined ? 6 : Number(raw.maxWebSearchPerImage)
-  const maxReverseImagePerImage = raw.maxReverseImagePerImage === undefined ? 2 : Number(raw.maxReverseImagePerImage)
   const customPrompt = raw.customPrompt === undefined ? '' : raw.customPrompt
   if (!Number.isInteger(perImageTimeMinutes) || perImageTimeMinutes < 1 || perImageTimeMinutes > 240) throw new QuotaError('quota-policy.json：perImageTimeMinutes 必须是 1–240 的整数（分钟）')
   if (!Number.isInteger(dailyTimeMinutes) || dailyTimeMinutes < 1 || dailyTimeMinutes > 1440) throw new QuotaError('quota-policy.json：dailyTimeMinutes 必须是 1–1440 的整数（分钟）')
   if (!Number.isInteger(timeWarnPercent) || timeWarnPercent < 50 || timeWarnPercent > 100) throw new QuotaError('quota-policy.json：timeWarnPercent 必须是 50–100 的整数（百分比）')
   if (typeof enforceTimeBudget !== 'boolean') throw new QuotaError('quota-policy.json：enforceTimeBudget 必须是 true 或 false')
   if (!Number.isInteger(toolCallLimit) || toolCallLimit < 1 || toolCallLimit > 500) throw new QuotaError('quota-policy.json：toolCallLimit 必须是 1–500 的整数（每题工具调用上限）')
-  if (!Number.isInteger(maxWebSearchPerImage) || maxWebSearchPerImage < 0 || maxWebSearchPerImage > 50) throw new QuotaError('quota-policy.json：maxWebSearchPerImage 必须是 0–50 的整数（每题普通联网搜索/网页读取合计上限）')
-  if (!Number.isInteger(maxReverseImagePerImage) || maxReverseImagePerImage < 0 || maxReverseImagePerImage > 20) throw new QuotaError('quota-policy.json：maxReverseImagePerImage 必须是 0–20 的整数（每题反向图搜上限）')
   if (typeof customPrompt !== 'string') throw new QuotaError('quota-policy.json：customPrompt 必须是字符串')
   if (customPrompt.length > 4000) throw new QuotaError('quota-policy.json：customPrompt 不能超过 4000 字')
   if (!raw.services || typeof raw.services !== 'object' || Array.isArray(raw.services)) throw new QuotaError('quota-policy.json：services 必须为对象')
@@ -101,7 +95,7 @@ export function validatePolicyDocument(raw) {
   return {
     timezone: tz, dailyImageLimit, fraction, services, note,
     perImageTimeMinutes, dailyTimeMinutes, timeWarnPercent, enforceTimeBudget,
-    toolCallLimit, maxWebSearchPerImage, maxReverseImagePerImage, customPrompt: customPrompt.trim(),
+    toolCallLimit, customPrompt: customPrompt.trim(),
   }
 }
 
@@ -121,8 +115,6 @@ export async function savePolicyDocument(raw) {
     timeWarnPercent: policy.timeWarnPercent,
     enforceTimeBudget: policy.enforceTimeBudget,
     toolCallLimit: policy.toolCallLimit,
-    maxWebSearchPerImage: policy.maxWebSearchPerImage,
-    maxReverseImagePerImage: policy.maxReverseImagePerImage,
     customPrompt: policy.customPrompt,
     note: policy.note,
     services: policy.services,
@@ -147,8 +139,6 @@ function ensureDay(state, day) {
   state.activeImageId = null
   state.imageUsage = {}
   state.toolCalls = {}
-  state.searchCalls = {}
-  state.reverseCalls = {}
   state.approvals = {}
   state.audit = []
   return true
@@ -189,10 +179,6 @@ function createImage(state, policy, title) {
   state.imageUsage[id] ??= {}
   state.toolCalls ??= {}
   state.toolCalls[id] ??= 0
-  state.searchCalls ??= {}
-  state.searchCalls[id] ??= 0
-  state.reverseCalls ??= {}
-  state.reverseCalls[id] ??= 0
   state.approvals[id] ??= {}
   pushAudit(state, { type: 'start_image', imageId: id, title: image.title })
   return image
@@ -238,10 +224,6 @@ export function timeBudgetSnapshot(state, policy, nowMs = Date.now()) {
   const toolCallLimit = policy.toolCallLimit
   const toolCallsUsed = active ? (state.toolCalls?.[active.id] ?? 0) : 0
   const toolCallsRemaining = active ? Math.max(0, toolCallLimit - toolCallsUsed) : toolCallLimit
-  const maxWebSearchPerImage = policy.maxWebSearchPerImage
-  const maxReverseImagePerImage = policy.maxReverseImagePerImage
-  const webSearchUsed = active ? (state.searchCalls?.[active.id] ?? 0) : 0
-  const reverseImageUsed = active ? (state.reverseCalls?.[active.id] ?? 0) : 0
   const level = (usedSeconds, limitSeconds) => {
     if (usedSeconds >= limitSeconds) return 'reached'
     if (usedSeconds >= limitSeconds * warnPercent / 100) return 'warning'
@@ -263,14 +245,6 @@ export function timeBudgetSnapshot(state, policy, nowMs = Date.now()) {
     toolCallLimit,
     toolCallsUsed,
     toolCallsRemaining,
-    maxWebSearchPerImage,
-    webSearchUsed,
-    webSearchRemaining: Math.max(0, maxWebSearchPerImage - webSearchUsed),
-    webSearchLevel: active ? (webSearchUsed >= maxWebSearchPerImage ? 'reached' : 'ok') : 'idle',
-    maxReverseImagePerImage,
-    reverseImageUsed,
-    reverseImageRemaining: Math.max(0, maxReverseImagePerImage - reverseImageUsed),
-    reverseImageLevel: active ? (reverseImageUsed >= maxReverseImagePerImage ? 'reached' : 'ok') : 'idle',
     perImageLevel: active ? level(perImageUsedSeconds, perImageLimitSeconds) : 'idle',
     dailyLevel: level(dailyUsedSeconds, dailyLimitSeconds),
     toolCallLevel: active ? (toolCallsUsed >= toolCallLimit ? 'reached' : toolCallsUsed >= Math.ceil(toolCallLimit * warnPercent / 100) ? 'warning' : 'ok') : 'idle',
@@ -284,7 +258,7 @@ function minutesText(seconds) {
 /** 给模型看的单段预算提醒；所有图寻工具输出（ledger export 除外）都会附带当前值。 */
 export function formatTimeNotice(tb) {
   if (!tb?.active) return ''
-  const head = `时间预算：本图已用 ${minutesText(tb.perImageUsedSeconds)}/${tb.perImageMinutes} 分钟（余 ${minutesText(tb.perImageRemainingSeconds)}）；今日累计 ${minutesText(tb.dailyUsedSeconds)}/${tb.dailyMinutes} 分钟；提醒阈值 ${tb.warnPercent}%；到点闸门${tb.enforce ? '开启' : '关闭（仅提醒）'}。工具调用：本图已用 ${tb.toolCallsUsed}/${tb.toolCallLimit} 次（余 ${tb.toolCallsRemaining}）。联网搜索：${tb.webSearchUsed}/${tb.maxWebSearchPerImage} 次（余 ${tb.webSearchRemaining}）；反向图搜：${tb.reverseImageUsed}/${tb.maxReverseImagePerImage} 次（余 ${tb.reverseImageRemaining}）。`
+  const head = `时间预算：本图已用 ${minutesText(tb.perImageUsedSeconds)}/${tb.perImageMinutes} 分钟（余 ${minutesText(tb.perImageRemainingSeconds)}）；今日累计 ${minutesText(tb.dailyUsedSeconds)}/${tb.dailyMinutes} 分钟；提醒阈值 ${tb.warnPercent}%；到点闸门${tb.enforce ? '开启' : '关闭（仅提醒）'}。工具调用：本图已用 ${tb.toolCallsUsed}/${tb.toolCallLimit} 次（余 ${tb.toolCallsRemaining}）。`
   let action = ''
   if (tb.perImageLevel === 'reached') {
     action = tb.enforce
@@ -302,12 +276,7 @@ export function formatTimeNotice(tb) {
   } else if (tb.toolCallLevel === 'warning') {
     action = action || '【本图工具调用次数接近上限】只保留最关键的查询，优先整理证据并准备收束。'
   }
-  const notices = []
-  if (action) notices.push(action)
-  if (tb.reverseImageLevel === 'reached') notices.push('【本图反向图搜次数已到上限】停止识图/换引擎重试；回到原图裁片、知识库和几何推理。')
-  if (tb.webSearchLevel === 'reached') notices.push('【本图联网搜索次数已到上限】停止 web_search/web_fetch 和换关键词；回到原图高强度观察、知识库或已给出的地理数据。')
-  else if (tb.maxWebSearchPerImage > 0 && tb.webSearchUsed >= Math.max(1, Math.floor(tb.maxWebSearchPerImage * 0.6)) && tb.webSearchUsed > 0) notices.push('【联网搜索接近上限】搜索只作验证；把剩余次数留给可逐字核验的锚点，先回到读图与知识库。')
-  return notices.length ? `${head}\n${notices.join('\n')}` : head
+  return action ? `${head}\n${action}` : head
 }
 
 /** 只读快照：供每次工具输出附加预算提醒，不创建、不改写状态。 */
@@ -361,20 +330,8 @@ export async function checkToolCallBudget({ toolName } = {}) {
         used, limit: policy.toolCallLimit,
       }
     }
-    const webSearch = name === 'web_search' || name === 'web_fetch'
-    const reverseImage = name === 'tuxun_reverse_image'
-    const searchUsed = state.searchCalls?.[image.id] ?? 0
-    const reverseUsed = state.reverseCalls?.[image.id] ?? 0
-    if (webSearch && searchUsed >= policy.maxWebSearchPerImage) {
-      return { allowed: false, counted: false, reason: 'web_search_limit_exhausted', toolName: name, imageId: image.id, used: searchUsed, limit: policy.maxWebSearchPerImage }
-    }
-    if (reverseImage && reverseUsed >= policy.maxReverseImagePerImage) {
-      return { allowed: false, counted: false, reason: 'reverse_image_limit_exhausted', toolName: name, imageId: image.id, used: reverseUsed, limit: policy.maxReverseImagePerImage }
-    }
     state.toolCalls ??= {}
     state.toolCalls[image.id] = used + 1
-    if (webSearch) { state.searchCalls ??= {}; state.searchCalls[image.id] = searchUsed + 1 }
-    if (reverseImage) { state.reverseCalls ??= {}; state.reverseCalls[image.id] = reverseUsed + 1 }
     const after = state.toolCalls[image.id]
     if (after === policy.toolCallLimit) {
       pushAudit(state, { type: 'tool_call_limit_reached', imageId: image.id, tool: name, limit: policy.toolCallLimit })
@@ -382,20 +339,12 @@ export async function checkToolCallBudget({ toolName } = {}) {
     return {
       allowed: true, counted: true, toolName: name, imageId: image.id,
       used: after, remaining: Math.max(0, policy.toolCallLimit - after), limit: policy.toolCallLimit,
-      webSearchUsed: webSearch ? searchUsed + 1 : searchUsed,
-      reverseImageUsed: reverseImage ? reverseUsed + 1 : reverseUsed,
       timeBudget: timeBudgetSnapshot(state, policy, now.getTime()),
     }
   })
 }
 
 export function formatToolBudgetDenial(result) {
-  if (result?.reason === 'web_search_limit_exhausted') {
-    return `图寻视觉优先闸门：本图普通联网搜索/网页读取已达上限（${result.used}/${result.limit} 次），本次 ${result.toolName} 未执行。不要换关键词、换引擎或重试。回到原图：用 tuxun_image_view 对可疑处重新裁片放大，把已看清但未写下的线索记入 tuxun_ledger；结合知识库和已有路网/卫星/街景结果继续推理。只有用户明确加预算才可继续外搜。`
-  }
-  if (result?.reason === 'reverse_image_limit_exhausted') {
-    return `图寻视觉优先闸门：本图反向图搜已达上限（${result.used}/${result.limit} 次），本次 ${result.toolName} 未执行。停止百度识图/重试或换语言刷图搜；识图只适合清晰可命名的局部，不是主推理。回到原图裁片、逐字读文字、建筑/植被/道路/几何推理和知识库。`
-  }
   if (result?.reason === 'tool_call_limit_exhausted') {
     return `图寻预算闸门：本图工具调用已达上限（${result.used}/${result.limit} 次），本次 ${result.toolName} 未执行。不要继续调用工具；立即依据现有证据用 tuxun_ledger 整理并给出当前最可靠结论。确需加次数请用户到左侧栏「图寻参数」提高上限或切换模式。`
   }
@@ -435,8 +384,6 @@ export async function getQuotaStatus() {
       activeImage: active,
       fraction: policy.fraction,
       toolCallLimit: policy.toolCallLimit,
-      maxWebSearchPerImage: policy.maxWebSearchPerImage,
-      maxReverseImagePerImage: policy.maxReverseImagePerImage,
       customPrompt: policy.customPrompt,
       timeBudget: timeBudgetSnapshot(state, policy),
       note: policy.note,
@@ -585,7 +532,7 @@ export function formatQuotaStatus(status) {
     `图寻配额闸门｜${status.day}（${status.timezone}）`,
     `今日图片任务：${status.imagesUsed}/${status.dailyImageLimit}${status.activeImage ? `；当前 ${status.activeImage.id}《${status.activeImage.title}》` : '；暂无当前图片'}`,
     formatTimeNotice(status.timeBudget) || `时间预算：单图 ${status.timeBudget?.perImageMinutes ?? '—'} 分钟；今日 ${minutesText(status.timeBudget?.dailyUsedSeconds ?? 0)}/${status.timeBudget?.dailyMinutes ?? '—'} 分钟（暂无当前图片计时）。`,
-    `本图工具调用上限 ${status.toolCallLimit} 次（账本与配额查看不计次）；查询专项上限：普通联网搜索/网页读取合计 ${status.maxWebSearchPerImage} 次、反向图搜 ${status.maxReverseImagePerImage} 次（均由工具层硬拦截）；自定义补充提示词${status.customPrompt ? `已设置 ${status.customPrompt.length} 字` : '未设置'}。`,
+    `本图工具调用上限 ${status.toolCallLimit} 次（账本与配额查看不计次）；自定义补充提示词${status.customPrompt ? `已设置 ${status.customPrompt.length} 字` : '未设置'}。`,
     '服务预算（本地统计，调用前须 acquire 预留）：',
   ]
   for (const [name, s] of Object.entries(status.services)) {
