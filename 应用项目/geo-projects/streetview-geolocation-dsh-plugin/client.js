@@ -107,6 +107,8 @@ window.__ModuleLoader__.load({
         perImagePercent: Number.isFinite(percent) ? String(Number(percent.toFixed(4))) : '',
         perImageTimeMinutes: String(policy?.perImageTimeMinutes ?? 15),
         toolCallLimit: String(policy?.toolCallLimit ?? 40),
+        maxWebSearchPerImage: String(policy?.maxWebSearchPerImage ?? 6),
+        maxReverseImagePerImage: String(policy?.maxReverseImagePerImage ?? 2),
         dailyTimeMinutes: String(policy?.dailyTimeMinutes ?? 180),
         timeWarnPercent: String(policy?.timeWarnPercent ?? 80),
         enforceTimeBudget: policy?.enforceTimeBudget !== false,
@@ -132,6 +134,8 @@ window.__ModuleLoader__.load({
         perImageFraction: Number(draft.perImagePercent) / 100,
         perImageTimeMinutes: Number(draft.perImageTimeMinutes),
         toolCallLimit: Number(draft.toolCallLimit),
+        maxWebSearchPerImage: Number(draft.maxWebSearchPerImage),
+        maxReverseImagePerImage: Number(draft.maxReverseImagePerImage),
         dailyTimeMinutes: Number(draft.dailyTimeMinutes),
         timeWarnPercent: Number(draft.timeWarnPercent),
         enforceTimeBudget: Boolean(draft.enforceTimeBudget),
@@ -464,6 +468,14 @@ window.__ModuleLoader__.load({
                     h(NumField, {
                       label: '每题工具调用上限（次）', value: draft.toolCallLimit, min: 1, max: 500, step: 1,
                       onChange: setField('toolCallLimit'), hint: '联网搜索、读图、知识库、地理数据等都计次；账本与配额查看不计次。',
+                    }),
+                    h(NumField, {
+                      label: '每题联网搜索上限（次）', value: draft.maxWebSearchPerImage, min: 0, max: 50, step: 1,
+                      onChange: setField('maxWebSearchPerImage'), hint: 'web_search 与 web_fetch 合计硬上限（默认 6）。到限后模型必须停止外搜，回到读图、知识库与地理数据；0 表示禁用外搜。',
+                    }),
+                    h(NumField, {
+                      label: '每题反向图搜上限（次）', value: draft.maxReverseImagePerImage, min: 0, max: 20, step: 1,
+                      onChange: setField('maxReverseImagePerImage'), hint: '百度识图/反向图搜硬上限（默认 2）。只用于清晰可命名的局部；0 表示禁用图搜。',
                     }),
                   ),
                 ),
