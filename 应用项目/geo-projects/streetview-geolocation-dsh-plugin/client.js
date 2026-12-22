@@ -765,8 +765,8 @@ window.__ModuleLoader__.load({
     }
 
     // ── 图寻地点图：无第三方地图库的轻量 Web Mercator 瓦片地图 ─────────────
-    // 不 require maplibre（DSH 客户端不能随意 require 未声明依赖）。
-    // 坐标统一 WGS-84；底图 Esri World Street Map / World Imagery 免 Key，仅用于候选核对。
+    // 坐标统一 WGS-84；Esri World Street Map / World Imagery 免 Key，仅用于候选核对。
+    // 纯地图模式：暖砂底色、低清瓦片垫底、上屏瓦片淡入、连续缩放动画。
     const TILE_SOURCES = {
       street: {
         label: '街道', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
@@ -775,7 +775,8 @@ window.__ModuleLoader__.load({
         label: '卫星', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       },
     }
-    const MAP_COLORS = { supported: '#22c55e', uncertain: '#f59e0b', rejected: '#94a3b8', '候选': '#38bdf8', open: '#38bdf8' }
+    const MAP_COLORS = { supported: '#4f8a63', uncertain: '#bd8538', rejected: '#8d918b', '候选': '#c9684f', open: '#c9684f' }
+    const MAP_PAPER = '#f1ece2'
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
     function tileUrl(template, z, x, y) {
@@ -796,6 +797,24 @@ window.__ModuleLoader__.load({
       const byLat = Math.log2(140 / latSpan), byLon = Math.log2(300 / lonSpan)
       return { lat: (minLat + maxLat) / 2, lon: (minLon + maxLon) / 2, zoom: clamp(Math.floor(Math.min(byLat, byLon)), 1, 13) }
     }
+    function mapTiles(view, size, source, zLayer) {
+      const template = TILE_SOURCES[source].url
+      const n = 2 ** zLayer
+      const center = mapProject(view.lon, view.lat, zLayer)
+      const scale = 2 ** (view.zoom - zLayer)
+      const halfW = size.w / (2 * scale) + 1, halfH = size.h / (2 * scale) + 1
+      const tiles = []
+      const minTx = Math.floor((center.x - halfW) / 256), maxTx = Math.floor((center.x + halfW) / 256)
+      const minTy = Math.floor((center.y - halfH) / 256), maxTy = Math.floor((center.y + halfH) / 256)
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        for (let ty = minTy; ty <= maxTy; ty++) {
+          if (ty < 0 || ty >= n) continue
+          const wrapped = ((tx % n) + n) % n
+          tiles.push({ tx, ty, url: tileUrl(template, zLayer, wrapped, ty), viewX: size.w / 2 + (tx * 256 - center.x) * scale, viewY: size.h / 2 + (ty * 256 - center.y) * scale, side: 256 * scale + 0.55 })
+        }
+      }
+      return { z: zLayer, scale, tiles }
+    }
 
     function fetchMapSnapshot() {
       return fetch(requestUrl(MAP_ENDPOINT), { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
@@ -807,7 +826,7 @@ window.__ModuleLoader__.load({
     function useMapSnapshot(intervalMs) {
       const [snapshot, setSnapshot] = useState(null)
       const [error, setError] = useState('')
-      const [loading, setLoading] = useState(true)
+      const [, setLoading] = useState(true)
       const refresh = useCallback(async () => {
         try {
           const body = await fetchMapSnapshot()
@@ -822,7 +841,7 @@ window.__ModuleLoader__.load({
         const timer = setInterval(refresh, intervalMs)
         return () => clearInterval(timer)
       }, [refresh, intervalMs])
-      return { snapshot, error, loading, refresh }
+      return { snapshot, error, refresh }
     }
 
     function GeoMap({ snapshot }) {
@@ -833,10 +852,17 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState(() => fitMapView(points))
       const [source, setSource] = useState('street')
       const [selected, setSelected] = useState(null)
-      const [size, setSize] = useState({ w: 640, h: 420 })
+      const [size, setSize] = useState({ w: 360, h: 420 })
+      const [dragging, setDragging] = useState(false)
+      const [settled, setSettled] = useState(null)
       const hostRef = useRef(null)
       const drag = useRef(null)
       const fitted = useRef('')
+      const zoomFrame = useRef(0)
+      const viewRef = useRef(view)
+      viewRef.current = view
+      useEffect(() => () => { if (zoomFrame.current) cancelAnimationFrame(zoomFrame.current) }, [])
+
       useEffect(() => {
         if (!hostRef.current || typeof ResizeObserver === 'undefined') return undefined
         const ro = new ResizeObserver(entries => {
@@ -849,168 +875,198 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (fitted.current === signature || !points.length) return
         fitted.current = signature
+        if (zoomFrame.current) cancelAnimationFrame(zoomFrame.current)
+        zoomFrame.current = 0
+        drag.current = null
+        setDragging(false)
         setView(fitMapView(points))
         setSelected(null)
       }, [signature, points])
       useEffect(() => { if (selected && !points.some(p => p.id === selected)) setSelected(null) }, [points, selected])
 
-      const z = clamp(Math.round(view.zoom), 1, 18)
-      const center = mapProject(view.lon, view.lat, z)
-      const left = center.x - size.w / 2
-      const top = center.y - size.h / 2
-      const tiles = []
-      const template = TILE_SOURCES[source].url
-      const limit = 2 ** z
-      for (let tx = Math.floor(left / 256); tx <= Math.floor((left + size.w) / 256); tx++) {
-        for (let ty = Math.floor(top / 256); ty <= Math.floor((top + size.h) / 256); ty++) {
-          if (ty < 0 || ty >= limit) continue
-          const wrapped = ((tx % limit) + limit) % limit
-          tiles.push({ key: z + '/' + tx + '/' + ty, url: tileUrl(template, z, wrapped, ty), x: tx * 256 - left, y: ty * 256 - top })
-        }
+      const zoom = clamp(view.zoom, 1, 18)
+      const zInt = clamp(Math.round(zoom), 1, 18)
+      const zLow = Math.min(zInt, 2)
+      const currentLayer = useMemo(
+        () => mapTiles({ ...view, zoom }, size, source, zInt),
+        [view.lon, view.lat, zoom, size.w, size.h, source, zInt],
+      )
+      const lowLayer = useMemo(
+        () => (zLow === zInt ? null : mapTiles({ ...view, zoom }, size, source, zLow)),
+        [view.lon, view.lat, zoom, size.w, size.h, source, zLow, zInt],
+      )
+      // 新层级完全加载前，保留上一张已加载的地图层作为替身；另有 z≤2 的低清缩略图兜底。
+      const layerKey = source + '|' + zInt + '|' + currentLayer.tiles.map(t => t.tx + ',' + t.ty).join(';')
+      useEffect(() => {
+        let cancelled = false
+        const urls = currentLayer.tiles.map(t => t.url)
+        if (!urls.length) return undefined
+        Promise.all(urls.map(url => new Promise(resolve => {
+          const img = new Image()
+          img.onload = () => resolve(true)
+          img.onerror = () => resolve(false)
+          img.src = url
+        }))).then(results => {
+          if (cancelled || !results.every(Boolean)) return
+          setSettled({ key: layerKey, source, z: zInt, tiles: currentLayer.tiles })
+        })
+        return () => { cancelled = true }
+      }, [layerKey])
+
+      const stopZoom = () => {
+        if (zoomFrame.current) cancelAnimationFrame(zoomFrame.current)
+        zoomFrame.current = 0
       }
-      const move = (dx, dy) => {
-        const world = 256 * (2 ** z)
+      const animateZoom = target => {
+        stopZoom()
+        const from = viewRef.current.zoom
+        const to = clamp(target, 1, 18)
+        if (Math.abs(to - from) < 0.0005) return
+        const started = performance.now()
+        const duration = 210
+        const tick = now => {
+          const t = Math.min(1, (now - started) / duration)
+          const eased = t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2
+          setView(prev => ({ ...prev, zoom: from + (to - from) * eased }))
+          zoomFrame.current = t < 1 ? requestAnimationFrame(tick) : 0
+        }
+        zoomFrame.current = requestAnimationFrame(tick)
+      }
+      const zoomBy = delta => {
+        const z = viewRef.current.zoom
+        animateZoom(delta > 0 ? Math.floor(z + 0.001) + 1 : Math.ceil(z - 0.001) - 1)
+      }
+      const panBy = (dx, dy) => {
         setView(prev => {
+          const world = 256 * (2 ** prev.zoom)
           let lon = prev.lon + dx / world * 360
           if (lon > 180) lon -= 360
           if (lon < -180) lon += 360
           const lat = clamp(prev.lat + dy / world * 360 * Math.cos(prev.lat * Math.PI / 180), -82, 82)
-          return { ...prev, lon, lat, zoom: z }
+          return { ...prev, lon, lat }
         })
       }
-      const zoomBy = delta => setView(prev => ({ ...prev, zoom: clamp(Math.round(prev.zoom) + delta, 1, 18) }))
-      const active = points.find(p => p.id === selected)
-      const btn = {
-        width: 32, height: 32, borderRadius: 8, border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))',
-        background: 'var(--dsw-alias-bg-layer-2, #202532)', color: 'var(--dsw-alias-label-primary, #e5e7eb)',
-        cursor: 'pointer', fontSize: 16, lineHeight: '30px', textAlign: 'center', padding: 0,
+      const paintLayer = (layer, kind) => layer.tiles.map(t => h('img', {
+        key: kind + ':' + layer.z + ':' + t.tx + ':' + t.ty + ':' + source,
+        src: t.url, alt: '', draggable: false, decoding: 'async',
+        style: {
+          position: 'absolute', left: t.viewX, top: t.viewY, width: t.side, height: t.side,
+          pointerEvents: 'none', userSelect: 'none', imageRendering: 'auto',
+        },
+      }))
+      // zoom 变化后旧层按当前中心/比例重投影，连续动画时不会整屏跳成空白。
+      const paintSettled = layer => {
+        const center = mapProject(view.lon, view.lat, layer.z)
+        const s = 2 ** (zoom - layer.z)
+        const side = 256 * s + 0.55
+        return layer.tiles.map(t => h('img', {
+          key: 'settled:' + layer.key + ':' + t.tx + ':' + t.ty,
+          src: t.url, alt: '', draggable: false, decoding: 'async',
+          style: {
+            position: 'absolute', left: size.w / 2 + (t.tx * 256 - center.x) * s, top: size.h / 2 + (t.ty * 256 - center.y) * s,
+            width: side, height: side, pointerEvents: 'none', userSelect: 'none', imageRendering: 'auto',
+          },
+        }))
+      }
+      const activeCenter = mapProject(view.lon, view.lat, zoom)
+      const ctrl = {
+        width: 32, height: 32, borderRadius: 7, border: '1px solid rgba(70,62,48,.14)',
+        background: 'rgba(253,251,247,.93)', color: '#3d392f', cursor: 'pointer', fontSize: 18, lineHeight: '30px',
+        textAlign: 'center', padding: 0, boxShadow: '0 1px 2px rgba(45,38,25,.14), 0 4px 12px rgba(45,38,25,.09)',
+        backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', transition: 'background .16s ease, transform .12s ease',
       }
       return h('div', {
         ref: hostRef,
         style: {
-          position: 'relative', overflow: 'hidden', width: '100%', flex: '1 1 auto', minHeight: 340,
-          background: '#10141c', cursor: drag.current ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none',
+          position: 'relative', overflow: 'hidden', width: '100%', height: '100%', flex: '1 1 auto', minHeight: 0,
+          background: MAP_PAPER, cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none',
+          WebkitUserSelect: 'none', fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
         },
         onPointerDown: event => {
           if (event.button !== 0 || event.target?.closest?.('button')) return
+          stopZoom()
           try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
           drag.current = { x: event.clientX, y: event.clientY }
+          setDragging(true)
         },
         onPointerMove: event => {
           if (!drag.current) return
-          move(drag.current.x - event.clientX, drag.current.y - event.clientY)
+          // 手指/鼠标往右拖，地图跟手往右走：位移与指针同号。
+          const dx = event.clientX - drag.current.x
+          const dy = event.clientY - drag.current.y
           drag.current = { x: event.clientX, y: event.clientY }
+          panBy(dx, dy)
         },
-        onPointerUp: () => { drag.current = null },
-        onPointerCancel: () => { drag.current = null },
-        onWheel: event => { event.preventDefault(); zoomBy(event.deltaY > 0 ? -1 : 1) },
+        onPointerUp: () => { drag.current = null; setDragging(false) },
+        onPointerCancel: () => { drag.current = null; setDragging(false) },
+        onLostPointerCapture: () => { drag.current = null; setDragging(false) },
+        onWheel: event => {
+          event.preventDefault()
+          const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? size.h : 1
+          animateZoom(viewRef.current.zoom - clamp(event.deltaY * unit * 0.0028, -1.1, 1.1))
+        },
       },
-        ...tiles.map(t => h('img', {
-          key: t.key, src: t.url, alt: '', draggable: false,
-          style: { position: 'absolute', left: t.x, top: t.y, width: 256, height: 256, pointerEvents: 'none' },
-        })),
+        ...(lowLayer ? paintLayer(lowLayer, 'low') : []),
+        ...(settled && settled.source === source && settled.key !== layerKey ? paintSettled(settled) : []),
+        ...paintLayer(currentLayer, 'live'),
         ...points.map((p, index) => {
-          const pos = mapProject(p.lon, p.lat, z)
-          const sx = pos.x - left, sy = pos.y - top
+          const pos = mapProject(p.lon, p.lat, zoom)
+          const sx = size.w / 2 + pos.x - activeCenter.x, sy = size.h / 2 + pos.y - activeCenter.y
           if (sx < -30 || sy < -30 || sx > size.w + 30 || sy > size.h + 30) return null
           const color = MAP_COLORS[p.status] || MAP_COLORS['候选']
           const isSelected = p.id === selected
+          const side = isSelected ? 26 : 22
           return h('button', {
-            key: p.id, type: 'button', title: p.label,
+            key: p.id, type: 'button', title: (index + 1) + '. ' + p.label + ' · ' + p.status,
             onPointerDown: event => event.stopPropagation(),
             onClick: event => { event.stopPropagation(); setSelected(p.id) },
             style: {
-              position: 'absolute', left: sx, top: sy, transform: 'translate(-50%, -100%)',
-              height: 26, minWidth: 26, maxWidth: 160, padding: '0 7px', borderRadius: 13,
-              border: '2px solid ' + (isSelected ? '#fff' : 'rgba(255,255,255,.82)'),
-              background: color, color: '#081018', fontWeight: 700, fontSize: 12, cursor: 'pointer',
-              boxShadow: '0 2px 7px rgba(0,0,0,.45)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              position: 'absolute', left: sx, top: sy, transform: 'translate(-50%, -50%)',
+              width: side, height: side, padding: 0, borderRadius: '50%', border: '2px solid rgba(255,252,244,.96)',
+              background: color, color: '#fffaf2', fontWeight: 650, fontSize: 11, cursor: 'pointer',
+              boxShadow: isSelected ? '0 0 0 2px rgba(47,43,34,.62), 0 3px 8px rgba(30,25,18,.35)' : '0 1px 4px rgba(30,25,18,.38)',
+              transition: 'width .16s ease, height .16s ease, box-shadow .16s ease, background .2s ease',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
             },
-          }, index + 1 + ' ' + p.label)
+          }, String(index + 1))
         }),
-        h('div', { style: { position: 'absolute', right: 8, top: 8, display: 'flex', flexDirection: 'column', gap: 6 } },
-          h('button', { type: 'button', style: btn, title: '放大', onClick: () => zoomBy(1) }, '+'),
-          h('button', { type: 'button', style: btn, title: '缩小', onClick: () => zoomBy(-1) }, '−'),
+        h('div', { style: { position: 'absolute', right: 10, top: 10, display: 'flex', flexDirection: 'column', gap: 6 } },
+          h('button', { type: 'button', style: ctrl, title: '放大', 'aria-label': '放大', onClick: () => zoomBy(1) }, '+'),
+          h('button', { type: 'button', style: ctrl, title: '缩小', 'aria-label': '缩小', onClick: () => zoomBy(-1) }, '−'),
           h('button', {
-            type: 'button', style: { ...btn, width: 'auto', padding: '0 8px', fontSize: 12 }, title: '重新适配全部候选',
-            onClick: () => { fitted.current = ''; if (points.length) { fitted.current = signature; setView(fitMapView(points)) } },
-          }, '适配'),
+            type: 'button', style: { ...ctrl, fontSize: 15 }, title: '适配全部候选', 'aria-label': '适配全部候选',
+            onClick: () => { stopZoom(); fitted.current = ''; if (points.length) { fitted.current = signature; setView(fitMapView(points)) } },
+          }, '⤢'),
         ),
-        h('div', { style: { position: 'absolute', left: 8, top: 8, display: 'flex', gap: 4 } },
-          ...Object.entries(TILE_SOURCES).map(([key, item]) => h('button', {
-            key, type: 'button', onClick: () => setSource(key),
-            style: { ...btn, width: 'auto', padding: '0 9px', fontSize: 12, opacity: source === key ? 1 : 0.72,
-              background: source === key ? 'var(--dsw-alias-bg-layer-4, #343b4b)' : 'var(--dsw-alias-bg-layer-2, #202532)' },
-          }, item.label)),
-        ),
-        active && h('div', {
-          style: {
-            position: 'absolute', left: 10, right: 10, bottom: 24, padding: '8px 10px', borderRadius: 10,
-            background: 'rgba(16,20,28,.9)', color: '#e5e7eb', border: '1px solid rgba(255,255,255,.14)',
-            fontSize: 12, lineHeight: 1.55, pointerEvents: 'auto',
-          },
-        },
-          h('div', { style: { fontWeight: 700, marginBottom: 2 } },
-            active.label + ' · ' + active.status + (active.confidence === null ? '' : ' · 把握 ' + active.confidence + '%'),
-          ),
-          h('div', null, (active.level || '未分层') + ' · 支持 ' + active.supports + ' / 反对 ' + active.rejects
-            + ' · ' + Number(active.lat).toFixed(5) + ', ' + Number(active.lon).toFixed(5)),
-          active.note ? h('div', { style: { color: '#cbd5e1' } }, active.note) : null,
-        ),
-        !points.length && h('div', {
-          style: {
-            position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', padding: '12px 16px',
-            borderRadius: 12, background: 'rgba(16,20,28,.9)', color: '#e5e7eb', fontSize: 13, textAlign: 'center', maxWidth: '85%',
-          },
-        }, '当前案件没有带坐标的候选。模型在 geocode/路网/实测后调用 tuxun_ledger add_hypothesis 或 update_hypothesis，并传 lat、lon，标记就会自动出现在这里。'),
         h('div', {
-          style: { position: 'absolute', left: 8, bottom: 5, fontSize: 10, color: '#dbe3ef', background: 'rgba(16,20,28,.62)', padding: '1px 5px', borderRadius: 5 },
-        }, '底图 © Esri · 候选坐标为 WGS-84 · 拖拽平移 / 滚轮缩放'),
+          style: {
+            position: 'absolute', left: 10, top: 10, display: 'flex', gap: 2, padding: 2, borderRadius: 8,
+            background: 'rgba(253,251,247,.88)', border: '1px solid rgba(70,62,48,.12)',
+            boxShadow: '0 1px 2px rgba(45,38,25,.12)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
+          },
+        }, ...Object.entries(TILE_SOURCES).map(([key, item]) => h('button', {
+          key, type: 'button', onClick: () => setSource(key),
+          style: {
+            border: 0, height: 26, padding: '0 10px', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 500,
+            color: source === key ? '#fffaf2' : '#6a6255', background: source === key ? '#5c5345' : 'transparent',
+            transition: 'background .16s ease, color .16s ease',
+          },
+        }, item.label))),
+        h('div', {
+          style: {
+            position: 'absolute', left: 6, bottom: 4, padding: '0 4px', borderRadius: 3, pointerEvents: 'none',
+            fontSize: 9, lineHeight: '13px', color: 'rgba(58,52,43,.62)', background: 'rgba(250,247,240,.72)',
+          },
+        }, '© Esri'),
       )
     }
 
-    function MapHeader({ snapshot, state, onRefresh, onBack }) {
-      const current = state.snapshot?.current
-      const total = current?.hypotheses?.length ?? 0
-      const located = (current?.hypotheses ?? []).filter(h => typeof h.lat === 'number' && typeof h.lon === 'number').length
-      const b = { ...buttonStyle, padding: '5px 10px', fontSize: 12 }
-      return h('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '12px 14px 9px' } },
-        h('div', { style: { flex: '1 1 220px', minWidth: 0 } },
-          h('div', { style: { fontSize: 16, fontWeight: 700, color: 'var(--dsw-alias-label-primary)' } }, '图寻地点图'),
-          h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-            current ? (current.title + ' · ' + located + '/' + total + ' 个候选有坐标' + (current.status === 'closed' ? ' · 已封案' : '')) : '暂无案件',
-          ),
-        ),
-        h('button', { type: 'button', style: b, onClick: onRefresh }, '刷新'),
-        onBack ? h('button', { type: 'button', style: b, onClick: onBack }, '返回') : null,
-      )
-    }
-
-    function MapLegend({ snapshot }) {
-      const hyps = snapshot?.current?.hypotheses ?? []
-      if (!hyps.length) return null
-      return h('div', {
-        style: {
-          padding: '8px 12px', display: 'flex', flexWrap: 'wrap', gap: '5px 10px', fontSize: 12,
-          color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsw-alias-bg-layer-1)',
-        },
-      }, ...hyps.map((p, i) => {
-        const has = typeof p.lat === 'number' && typeof p.lon === 'number'
-        return h('span', { key: p.id, style: { opacity: has ? 1 : 0.5 } },
-          (i + 1) + '. ' + p.label + (has ? '' : '（未定位）') + ' · ' + p.status,
-        )
-      }))
-    }
-
+    // 右侧栏只渲染地图本身：不显示标题、结论、图例、说明或选中文本。
     function MapSidebar() {
       const state = useMapSnapshot(3000)
-      return h('div', { style: { height: '100%', width: '100%', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', overflow: 'hidden' } },
-        h(MapHeader, { snapshot: state.snapshot, state, onRefresh: state.refresh }),
-        state.error ? h('div', { style: { padding: '6px 12px', color: 'var(--dsw-alias-label-danger, #ef4444)', fontSize: 12 } }, '读取失败：' + state.error) : null,
-        state.snapshot?.current?.summary ? h('div', { style: { padding: '0 12px 8px', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, '结论：' + state.snapshot.current.summary) : null,
-        h(GeoMap, { snapshot: state.snapshot }),
-        h(MapLegend, { snapshot: state.snapshot }),
-      )
+      return h('div', {
+        style: { height: '100%', width: '100%', display: 'flex', overflow: 'hidden', background: MAP_PAPER },
+      }, h(GeoMap, { snapshot: state.snapshot }))
     }
 
     function apply(ctx) {
