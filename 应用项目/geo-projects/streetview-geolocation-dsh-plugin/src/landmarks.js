@@ -1,6 +1,6 @@
 /**
  * 图寻模式 · Wikimedia 地理邻近检索（Wikipedia 条目 / Wikimedia Commons 媒体）。
- * 免 Key、公开 API；每次真正联网前自动预占 1 次 other 配额。返回的是周边资料线索与链接，不是定位结论。
+ * 免 Key、公开 API；每次真正联网前自动登记 1 次 other 用量（不限次数）。返回的是周边资料线索与链接，不是定位结论。
  */
 import { acquireQuota, formatAcquireResult, QuotaError } from './quota.js'
 
@@ -122,7 +122,7 @@ async function runLandmarks(p, fetchImpl) {
 }
 
 export function createLandmarkTool({ fetchImpl = (...a) => globalThis.fetch(...a), acquire = acquireQuota, decorate = async text => text } = {}) {
-  const tool = schema('tuxun_landmarks', '在给定坐标周边做免 Key 的地理邻近检索，补充此前没用的公开来源：source=wikipedia 找指定语言维基百科的邻近条目（标题、导语摘要、坐标、缩略图链接）；source=commons 找 Wikimedia Commons 上带坐标的图片/媒体（标题、描述、许可、缩略图链接）。用途：候选城镇缩小后查找旁边的山、湖、教堂、桥、博物馆、车站等可命名地标，作为 engine 搜索/地图/街景/卫星核对的线索；或反过来从已知地标找周边可命名对象。它不是定位结论，也不返回街景，不覆盖无百科/无坐标媒体的野外。每次联网前自动预占 1 次 other 配额，失败不退。', {
+  const tool = schema('tuxun_landmarks', '在给定坐标周边做免 Key 的地理邻近检索，补充此前没用的公开来源：source=wikipedia 找指定语言维基百科的邻近条目（标题、导语摘要、坐标、缩略图链接）；source=commons 找 Wikimedia Commons 上带坐标的图片/媒体（标题、描述、许可、缩略图链接）。用途：候选城镇缩小后查找旁边的山、湖、教堂、桥、博物馆、车站等可命名地标，作为 engine 搜索/地图/街景/卫星核对的线索；或反过来从已知地标找周边可命名对象。它不是定位结论，也不返回街景，不覆盖无百科/无坐标媒体的野外。每次联网前自动记录 1 次 other 用量，不限设置次数，失败仍如实记录。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     source: { type: 'string', enum: ['wikipedia', 'commons'], description: 'wikipedia（默认，查找词条）或 commons（查找带坐标媒体）' },
     lang: { type: 'string', description: 'Wikipedia 语言代码，默认 en；中文用 zh，日文 ja' },
@@ -140,7 +140,7 @@ export function createLandmarkTool({ fetchImpl = (...a) => globalThis.fetch(...a
     try {
       return decorate(await runLandmarks(p, fetchImpl))
     } catch (err) {
-      if (err instanceof LandmarkError) return decorate(`无法执行：${err.message}\n注意：本次 other 配额已预占 1 次（按策略失败不退）；请先核对参数/网络，不要立即原样重试。`)
+      if (err instanceof LandmarkError) return decorate(`无法执行：${err.message}\n注意：本次 other 已记录 1 次用量；请先核对参数/网络，不要立即原样重试。`)
       throw err
     }
   }

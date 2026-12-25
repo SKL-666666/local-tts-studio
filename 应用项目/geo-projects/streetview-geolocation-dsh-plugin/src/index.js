@@ -54,10 +54,10 @@ async function withTimeNotice(text) {
   return notice ? `${text}\n\n${notice}` : text
 }
 
-// 计划 4：真正接上外部地理数据（不是只登记服务名）。它们内部自行预占配额；
-// 统一在这里给结果附带时间预算提醒。
+// 外部地理数据内部自行登记用量；卫星、路网、地形属于不限次数的地理实测，
+// 配额层只记录用量，不受设置里的服务次数/通用工具次数门槛限制。
 const geoTools = createGeoTools({ decorate: withTimeNotice })
-// 百度识图反向图片搜索：工具内自动预占 reverse_image 配额；仅在联网前调用本机
+// 百度识图反向图片搜索：每图硬上限 2 次，工具内自动预占 reverse_image 配额；仅在联网前调用本机
 // 无头 Chrome/Edge 取百度 ACS 令牌，不通过浏览器上传图片。
 const reverseImageTool = createReverseImageTool({ decorate: withTimeNotice })
 
@@ -76,7 +76,7 @@ function formatSearch(result, limit) {
         `外搜词：“${fallback.query}”${fallback.siteQuery ? `；语雀站内：${fallback.siteQuery}` : ''}`,
         `Bing：${fallback.bingUrl}`,
         `百度：${fallback.baiduUrl}`,
-        '外搜前先按规则调用 tuxun_quota（service=web_search）；外搜只作线索，引用要核对原文/日期，知识库未收录的内容不要编。',
+        '内置 web_search / web_fetch 已由工具层自动计量同一 web_search 硬上限（每图合计 6 次），不要再手动 acquire；外搜只作短程定向查证和线索，禁止批量刷搜索或抓取内容，引用要核对原文/日期，知识库未收录的内容不要编。',
       ].join('\n')
     : null
   if (!hits.length) {
@@ -392,10 +392,10 @@ const ledgerTool = makeTool({
 
 const quotaTool = makeTool({
   name: 'tuxun_quota',
-  description: '图寻模式的配额闸门。{action:"status"} 查看今天图片任务、各外部数据/搜索服务的本地额度、当前图已用量、墙钟时间预算与工具调用次数；{action:"start_image",title} 新开一张图片任务（受每天 10 张图片限制，自动结束上一张计时）；{action:"acquire",service,units,purpose} 在实际发外部请求前预占额度（获取失败不退）；{action:"approve",service,units,note} 仅在用户于对话中明确同意超额后登记，note 写用户同意的原话；{action:"finish_image"} 提前结束当前图计时（通常由 tuxun_ledger close 自动完成）。默认每日 500 次/服务、每图每服务 ≤ 当日额度的 10%（500→50 次）。时间预算默认单图 15 分钟、每日累计 180 分钟（从开案到封案的墙钟时间）；达到时 acquire 会被拒（reason=per_image_time_exhausted / daily_time_exhausted）且不扣额度，除非用户在「图寻参数」关闭到点闸门或提高预算。每题另有工具调用总上限（默认 40 次，含联网/知识库/读图/数据等，账本与配额查看不计次）；工具层在到点或到次数后会直接拦截新工具执行。服务可被用户停用（reason=service_disabled）。规则：凡发出会消耗免费 API 额度的外部数据/搜索查询（卫星、街景、路网、地形、以图搜图、联网搜索等），必须先 acquire 且 allowed；被拒时（approval_required/daily_limit_exhausted/service_disabled/时间预算到点/工具次数到限）停下向用户说明，不得自行 approve、不得绕过工具直接狂调；同参数结果缓存，不拿重试刷额度。这是本地预算闸门，不是 API 服务端配额或防篡改审计。',
+  description: '图寻模式的配额与检索限流闸门。{action:"status"} 查看今日图片任务、各服务用量、时间预算与工具调用次数；{action:"start_image",title} 新开一张图片任务（受每天图片上限约束，自动结束上一张计时）；{action:"acquire",service,units,purpose} 为手工外部请求预占额度（内置 web_search/web_fetch、六个地理取数工具与 tuxun_reverse_image 已在执行前自动计量，不要手动重复 acquire）；{action:"approve",service,units,note} 仅对普通服务、且用户明确同意超额后登记原话；{action:"finish_image"} 提前结束当前图计时。硬规则：以图搜图每图最多 2 次，普通联网搜索/抓取 web_search 每图合计最多 6 次，均为硬上限，不可 approve 追加；用完后停止引擎检索，改用知识库、卫星、路网、地形、3D/几何测量、读图和脚本枚举，或未收口。卫星、路网、地形等地理实测工具及本地 3D/几何工具不受设置中的服务次数和通用工具次数门槛约束（只记录用量）；显式停用服务、墙钟时间到点、上游真实限流仍生效。其他服务的每日/单图软预算被拒（approval_required/daily_limit_exhausted/service_disabled/时间到点）时停下说明，不得擅自 approve 或绕过。这是本地协作式闸门，不是 API 服务端配额。',
   properties: {
     action: { type: 'string', description: 'status / start_image / acquire / approve / finish_image', enum: ['status', 'start_image', 'acquire', 'approve', 'finish_image'] },
-    service: { type: 'string', description: '服务名：satellite / streetview / road / terrain / reverse_image / web_search / other' },
+    service: { type: 'string', description: '服务名：satellite / streetview / road / terrain / reverse_image / web_search / other；web_search 含 web_search+web_fetch，每图硬上限 6；reverse_image 每图硬上限 2' },
     units: { type: 'number', description: '本次 acquire 要预占几次额度（正整数，默认 1）；approve 时为额外批准几次' },
     purpose: { type: 'string', description: '用途（如“核对路口形状”“切卫星切片”）' },
     title: { type: 'string', description: 'start_image：图片任务的短标题' },
@@ -440,8 +440,9 @@ export function apply(ctx, config = {}) {
 
 /**
  * 只属于「图寻模式」实例的运行期控制：
- * 1) tools/pre-execute：每题墙钟到点或调用次数到限后拦截新的工具执行（账本/配额查看豁免）。
- * 2) systemPrompt 动态段：把「图寻参数」里保存的自定义补充提示词放在系统提示末尾。
+ * 1) tools/pre-execute：墙钟到点或部分工具次数到限后拦截；卫星/路网/地形/3D实测与本地脚本不计入用户设置次数。
+ *    内置 web_search/web_fetch 在这里自动计量 web_search 的每图 6 次硬上限。
+ * 2) systemPrompt 动态段：把「图寻设置」里保存的自定义补充提示词放在系统提示末尾。
  */
 export function registerRuntimeControls(ctx) {
   if (typeof ctx?.on === 'function') {
@@ -470,11 +471,11 @@ export function registerRuntimeControls(ctx) {
       text: () => {
         const custom = readSupplementPrompt()
         return custom
-          ? `【用户自定义补充提示词｜来自「图寻参数」】\n以下是在当前图寻模式硬规则之外的用户补充要求；在不绕过预算闸门、封案证据规则和事实诚实的前提下遵守：\n${custom}`
+          ? `【用户自定义补充提示词｜来自「图寻设置」】\n以下是在当前图寻模式硬规则之外的用户补充要求；在不绕过预算闸门、封案证据规则和事实诚实的前提下遵守：\n${custom}`
           : ''
       },
-      replacement: '【图寻参数】用户的补充提示词已更新。',
-      retirement: '【图寻参数】用户已清除补充提示词。',
+      replacement: '【图寻设置】用户的补充提示词已更新。',
+      retirement: '【图寻设置】用户已清除补充提示词。',
     }), 'tuxun-knowledge.custom-prompt')
   }
   if (typeof ctx?.inject === 'function') ctx.inject(['systemPrompt'], registerSupplement)

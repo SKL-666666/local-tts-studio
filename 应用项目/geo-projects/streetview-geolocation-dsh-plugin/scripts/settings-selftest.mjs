@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 简版设置 / 每题工具调用上限 / 动态补充提示词自检。
+ * 简版设置 / 每题普通工具调用上限 / 地理实测豁免 / 动态补充提示词自检。
  * 不连 DSH、不读写真实用户状态：策略与配额状态都指向临时目录。
  */
 import assert from 'node:assert/strict'
@@ -42,25 +42,25 @@ try {
   assert.equal((await readPolicyDocument()).toolCallLimit, 3)
   assert.equal(readSupplementPrompt(), '优先读路牌文字；结论先给。')
 
-  // 3) 工具调用计数：开案前不计；开案后非书签工具每次计 1；书签工具豁免
-  const before = await checkToolCallBudget({ toolName: 'web_search' })
+  // 3) 工具调用计数：开案前不计；开案后普通工具每次计 1；书签与地理实测工具豁免
+  const before = await checkToolCallBudget({ toolName: 'ordinary_external_tool' })
   assert.equal(before.allowed, true)
   assert.equal(before.counted, false)
   assert.equal((await getQuotaStatus()).imagesUsed, 0, '开案前检查不应创建图片任务')
   const started = await startImage({ title: '每题预算自检' })
   assert.equal(started.allowed, true)
   for (let i = 1; i <= 3; i++) {
-    const counted = await checkToolCallBudget({ toolName: 'web_search' })
+    const counted = await checkToolCallBudget({ toolName: 'ordinary_external_tool' })
     assert.equal(counted.allowed, true)
     assert.equal(counted.counted, true)
     assert.equal(counted.used, i)
   }
-  for (const exempt of ['tuxun_ledger', 'tuxun_quota']) {
+  for (const exempt of ['tuxun_ledger', 'tuxun_quota', 'tuxun_kb_search', 'tuxun_satellite', 'tuxun_roads', 'tuxun_terrain', 'tuxun_measure', 'tuxun_streetview', 'tuxun_landmarks']) {
     const result = await checkToolCallBudget({ toolName: exempt })
     assert.equal(result.allowed, true, exempt + ' 到限后仍可查看/整理')
     assert.equal(result.counted, false, exempt + ' 不计次')
   }
-  const exceeded = await checkToolCallBudget({ toolName: 'web_fetch' })
+  const exceeded = await checkToolCallBudget({ toolName: 'ordinary_external_tool' })
   assert.equal(exceeded.allowed, false)
   assert.equal(exceeded.reason, 'tool_call_limit_exhausted')
   assert.equal(exceeded.used, 3)
@@ -72,7 +72,7 @@ try {
   assert.equal(status.timeBudget.toolCallLevel, 'reached')
   const notice = formatTimeNotice(status.timeBudget)
   assert.match(notice, /工具调用：本图已用 3 次（上限 3 次，余 0 次）/)
-  assert.match(notice, /【用户自行设置了工具调用上限并已到达】/)
+  assert.match(notice, /【用户自行设置了普通工具调用上限并已到达】/)
 
   // 4) 墙钟到点后所有非书签工具被拒；仅账本/配额查看可继续
   await savePolicyDocument({
@@ -130,12 +130,12 @@ try {
 
   // 放宽时间后用掉剩余第 4 次额度，验证钩子在次数到限后拒绝真实调用
   await savePolicyDocument({ ...original, toolCallLimit: 4, customPrompt: '新的补充要求' })
-  const allowedByHook = await preExecute({ name: 'tuxun_kb_search' }, async () => { nextCount++; return { kind: 'allow' } })
+  const allowedByHook = await preExecute({ name: 'ordinary_external_tool' }, async () => { nextCount++; return { kind: 'allow' } })
   assert.equal(allowedByHook.kind, 'allow')
   assert.equal(nextCount, 2)
-  const blockedByCount = await preExecute({ name: 'tuxun_kb_read' }, async () => { nextCount++; return { kind: 'allow' } })
+  const blockedByCount = await preExecute({ name: 'ordinary_external_tool' }, async () => { nextCount++; return { kind: 'allow' } })
   assert.equal(blockedByCount.kind, 'deny')
-  assert.match(blockedByCount.reason, /用户设置了本图工具调用上限 4 次，现已用 4 次/)
+  assert.match(blockedByCount.reason, /用户设置了本图部分工具调用上限 4 次，现已用 4 次/)
   assert.equal(nextCount, 2, '次数到限后不得执行下一次工具')
   assert.match(sectionOptions.text(), /新的补充要求/)
   await savePolicyDocument({ ...original, customPrompt: '' })

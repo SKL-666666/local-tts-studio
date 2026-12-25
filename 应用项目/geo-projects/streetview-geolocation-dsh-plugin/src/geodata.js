@@ -2,7 +2,7 @@
  * 图寻模式 · 计划 4 的外部地理查询工具。
  *
  * 全部走当前网络实测可达的免 Key 公共服务，每次工具调用在真发请求前
- * 由本模块内部登记 tuxun_quota（geocode / road / terrain / satellite / streetview）。
+ * 由本模块内部向 tuxun_quota 记录用量（geocode / road / terrain / satellite / streetview）；按 0.23.0 策略不限设置次数。
  * 模型直接调用这些工具即可，不要再手动 acquire 一遍；重试和拍照失败不退额度。
  */
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -266,7 +266,7 @@ async function saveImageWithViews(prefix, buffer, contentType) {
   return { file, views }
 }
 
-/** 调外部数据前先预占一次配额；拒绝时原样返回闸门说明，不发请求。 */
+/** 调外部数据前先记一次用量；仅在服务停用或墙钟到点等闸门拒绝时不发请求。 */
 async function external({ service, purpose, decorate, acquire = acquireQuota, fetchImpl = globalThis.fetch, fn }) {
   let grant
   try {
@@ -281,7 +281,7 @@ async function external({ service, purpose, decorate, acquire = acquireQuota, fe
   } catch (err) {
     if (err instanceof QuotaError) return decorate(`无法执行：${err.message}`)
     if (err instanceof GeoError) {
-      return decorate(`${err.message}\n注意：本次 ${service} 配额已预占 1 次（按策略失败不退）；不要立即重复同一请求，先核对参数或向用户说明。`)
+      return decorate(`${err.message}\n注意：本次 ${service} 已记录 1 次用量；不要立即重复同一请求，先核对参数或向用户说明。`)
     }
     throw err
   }
@@ -290,7 +290,7 @@ async function external({ service, purpose, decorate, acquire = acquireQuota, fe
 /**
  * Key 主源 → 免 Key 备选。只有在配置了 Key 的通道时才会走到这里；
  * 没填 Key 时 providers 只有免 Key 通道，仍由原来的 external 处理（保持结果格式）。
- * 每个通道单独预占其服务的 1 次配额；Key 通道失败/额度未放行则不中断，继续回退。
+ * 每个通道单独记录其服务的 1 次用量；Key 通道失败或不可用不中断，继续回退。
  */
 async function routedExternal({ service, keyService, purpose, decorate, acquire = acquireQuota, providers }) {
   if (!providers.length) return decorate('无法执行：当前没有可用的外部数据通道（既未配置 Key，也没有免 Key 备选）。')
@@ -314,14 +314,14 @@ async function routedExternal({ service, keyService, purpose, decorate, acquire 
       throw err
     }
     if (!grant.allowed) {
-      failures.push(`${provider.label} 配额闸门未放行`)
+      failures.push(`${provider.label} 当前不可用（服务停用或墙钟到点）`)
       if (provider.keyed) keyBucketBlocked = true
       continue
     }
     try {
       const text = await provider.run()
       const note = failures.length
-        ? `\n通道回退说明：${failures.join('；')}。已自动改用当前成功通道；前面未成功的 Key 主源若已发请求，其配额按策略不退。`
+        ? `\n通道回退说明：${failures.join('；')}。已自动改用当前成功通道；前面未成功的 Key 主源若已发请求，其用量仍如实记录。`
         : ''
       return decorate(text + note)
     } catch (err) {
@@ -330,7 +330,7 @@ async function routedExternal({ service, keyService, purpose, decorate, acquire 
       throw err
     }
   }
-  return decorate(`无法执行：所有外部数据通道均未成功；若已发出请求，对应配额按策略不退，不要立即原样重试。\n原因：${failures.join('；')}`)
+  return decorate(`无法执行：所有外部数据通道均未成功；若已发出请求，对应用量仍如实记录，不要立即原样重试。\n原因：${failures.join('；')}`)
 }
 
 /** 判断坐标是否在中国大陆及近海范围（只用于优先选百度全景，不用来判定定位结果）。 */
@@ -358,7 +358,7 @@ function schema(name, description, properties, required = []) {
 export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...args), acquire = acquireQuota, decorate = async text => text, artifactDir = null, readKeys = getProviderKeys } = {}) {
   if (artifactDir) process.env.DSH_TUXUN_ARTIFACT_DIR = artifactDir
 
-  const geocode = schema('tuxun_geocode', '把候选地名转为经纬度，或把经纬度反查为行政区。内部自动登记 1 次 geocode 配额，直接调用即可，不要再手动 tuxun_quota acquire。action="search" 用 query 查地名（如 “Interlaken”“巴西 圣保罗”）；action="reverse" 用 latitude/longitude 查国家、一级行政区、城市、邮编。结果只是地理字典，地名同名很常见，需结合图片证据；不返回道路级导航。', {
+  const geocode = schema('tuxun_geocode', '把候选地名转为经纬度，或把经纬度反查为行政区。内部自动记录 1 次 geocode 用量，不受设置次数门槛约束，直接调用即可，不要手动 tuxun_quota acquire。action="search" 用 query 查地名（如 “Interlaken”“巴西 圣保罗”）；action="reverse" 用 latitude/longitude 查国家、一级行政区、城市、邮编。结果只是地理字典，地名同名很常见，需结合图片证据；不返回道路级导航。', {
     action: { type: 'string', description: 'search 查地名坐标 / reverse 坐标反查行政区', enum: ['search', 'reverse'] },
     query: { type: 'string', description: 'search：地名、城市、区县名，可中英文' },
     count: { type: 'number', description: 'search：返回条数 1–8，默认 5' },
@@ -426,7 +426,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     }
   }
 
-  const roads = schema('tuxun_roads', '查询坐标周围的路网并用道路方向做几何匹配：取 Overpass 的 OSM 道路几何，返回路名、编号（ref）、等级、路面、限速、单双行、桥隧，以及每条道路最近路段的轴线走向（0–359° 正北顺时针、无向轴线，如 105°/285° 是同一条直线）、最近点相对中心方位与距离。把截图中主路/岔路相对指南针和相机朝向的方位换算成正北角，写进 observedAxes（逗号分隔的无向轴线，如 "35,105"）；工具会与附近路轴自动算匹配数、平均偏差和每项最近轴。只有方位/拓扑/左右/路面/桥同时相符才算支持，匹配分只量轴对齐，不证明拓扑，不要只因为附近有路就记为匹配。返回最近16条按距离排序，不代表全城。内部自动登记 1 次 road 配额，直接调用即可。半径默认 300 米，最大 2000 米。', {
+  const roads = schema('tuxun_roads', '查询坐标周围的路网并用道路方向做几何匹配：取 Overpass 的 OSM 道路几何，返回路名、编号（ref）、等级、路面、限速、单双行、桥隧，以及每条道路最近路段的轴线走向（0–359° 正北顺时针、无向轴线，如 105°/285° 是同一条直线）、最近点相对中心方位与距离。把截图中主路/岔路相对指南针和相机朝向的方位换算成正北角，写进 observedAxes（逗号分隔的无向轴线，如 "35,105"）；工具会与附近路轴自动算匹配数、平均偏差和每项最近轴。只有方位/拓扑/左右/路面/桥同时相符才算支持，匹配分只量轴对齐，不证明拓扑，不要只因为附近有路就记为匹配。返回最近16条按距离排序，不代表全城。内部自动记录 1 次 road 用量，不限设置次数，直接调用即可。半径默认 300 米，最大 2000 米。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     radiusM: { type: 'number', description: '查询半径（米），20–2000，默认 300' },
     limit: { type: 'number', description: '最多读取多少条 OSM 道路元素，5–100，默认 35' },
@@ -534,7 +534,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     })
   }
 
-  const terrain = schema('tuxun_terrain', '查询坐标周围的局地高程（地形）。一次请求取中心及周边 N×N 均匀网格的近似海拔；输出高程矩阵（每行从北到南、每行内从西到东）、高差、极值位置、中心近似坡度/坡向，并自动给出八方位最大仰角与最高仰角采样点（山脊轮廓预测）。用法：图里有山/山脊时，先从截图读山峰相对镜头方位、峰数、左右肩高度比例与山形（尖脊/圆丘/台地/层叠），对候选中心取网格，直接把工具自动算出的方位仰角队列与截图比较；自己知道镜头爬升/视点高度时用 eyeHeightM。用于核对山势/谷地/地形宏观轮廓，不是拿平均海拔或“有山”当匹配；不能测建筑高度、当测绘或单独定坐标。步长 N=3（默认，建议山势用 5–7）；半径默认 800 m，最大 50000 m。上坡方向是局部坡度朝上方位，不等于山脊或视线方位。自动通道：配置了 OpenTopography API Key 且半径 ≤10000m 时优先用 OpenTopography COP30（Copernicus GLO-30 30 米 DSM，AAIGrid），失败或配额未放行自动回退 Open-Meteo 90 米免 Key；未填 Key 或更大范围直接用免 Key。内部按实际通道自动登记 1 次 terrain_key 或 terrain 配额，模型直接调用即可。', {
+  const terrain = schema('tuxun_terrain', '查询坐标周围的局地高程（地形）。一次请求取中心及周边 N×N 均匀网格的近似海拔；输出高程矩阵（每行从北到南、每行内从西到东）、高差、极值位置、中心近似坡度/坡向，并自动给出八方位最大仰角与最高仰角采样点（山脊轮廓预测）。用法：图里有山/山脊时，先从截图读山峰相对镜头方位、峰数、左右肩高度比例与山形（尖脊/圆丘/台地/层叠），对候选中心取网格，直接把工具自动算出的方位仰角队列与截图比较；自己知道镜头爬升/视点高度时用 eyeHeightM。用于核对山势/谷地/地形宏观轮廓，不是拿平均海拔或“有山”当匹配；不能测建筑高度、当测绘或单独定坐标。步长 N=3（默认，建议山势用 5–7）；半径默认 800 m，最大 50000 m。上坡方向是局部坡度朝上方位，不等于山脊或视线方位。自动通道：配置了 OpenTopography API Key 且半径 ≤10000m 时优先用 OpenTopography COP30（Copernicus GLO-30 30 米 DSM，AAIGrid），失败或当前不可用自动回退 Open-Meteo 90 米免 Key；未填 Key 或更大范围直接用免 Key。内部按实际通道自动记录 1 次 terrain_key 或 terrain 用量，不限设置次数，模型直接调用即可。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     radiusM: { type: 'number', description: '采样半幅（米），100–50000，默认 800' },
     steps: { type: 'number', description: '每边点数 1–7，默认 3（3×3=9 点；7×7=49 点）' },
@@ -692,7 +692,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     ].join('\n')
   }
 
-  const satellite = schema('tuxun_satellite', '按经纬度截取一小块真实卫星/航空正射影像，保存成本地图片并返回绝对路径；随后必须用图像读取工具（read_image 等）查看该文件，不能只凭坐标猜图里有什么。用法：先 1000–2000 m 看城镇形态、主路/河道/海岸/山体格局，缩小候选后用 300–600 m 看路口、建筑与院落布局、屋顶颜色和排列、运动场/厂房、桥/堤、树带与田块边界，把截图中的稳定地物组合与卫星图逐项对应；只有“有路/都是土”不算证据，拍摄季节与年份不同可解释单栋屋顶变化。spanM 是期望影像边长（米，默认 700，100–5000），size 是备选影像像素边长（默认 1024，256–2048）。自动通道：配置了 TomTom Key 时优先用 TomTom Orbis Satellite（主源，每次租 1 张 256px 瓦片；额度闸门未放行或请求失败会自动回退），否则/回退后使用 Esri World Imagery 免 Key 备选。内部按实际使用的通道自动登记 1 次配额（satellite_key 或 satellite），模型直接调用即可。TomTom 主源固定单瓦片 256px、按核心位置自动选 zoom。清晰度和拍摄时间随地区变化。', {
+  const satellite = schema('tuxun_satellite', '按经纬度截取一小块真实卫星/航空正射影像，保存成本地图片并返回绝对路径；随后必须用图像读取工具（read_image 等）查看该文件，不能只凭坐标猜图里有什么。用法：先 1000–2000 m 看城镇形态、主路/河道/海岸/山体格局，缩小候选后用 300–600 m 看路口、建筑与院落布局、屋顶颜色和排列、运动场/厂房、桥/堤、树带与田块边界，把截图中的稳定地物组合与卫星图逐项对应；只有“有路/都是土”不算证据，拍摄季节与年份不同可解释单栋屋顶变化。spanM 是期望影像边长（米，默认 700，100–5000），size 是备选影像像素边长（默认 1024，256–2048）。自动通道：配置了 TomTom Key 时优先用 TomTom Orbis Satellite（主源，每次租 1 张 256px 瓦片；当前不可用或请求失败会自动回退），否则/回退后使用 Esri World Imagery 免 Key 备选。内部按实际使用的通道自动记录 1 次用量（satellite_key 或 satellite），不限设置次数，模型直接调用即可。TomTom 主源固定单瓦片 256px、按核心位置自动选 zoom。清晰度和拍摄时间随地区变化。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     spanM: { type: 'number', description: '影像覆盖边长（米），100–5000，默认 700' },
     size: { type: 'number', description: '输出像素边长 256–2048，默认 1024' },
@@ -723,7 +723,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
     })
   }
 
-  const streetview = schema('tuxun_streetview', '查询坐标附近的真实街景/全景照片并默认下载所选一张到本地，再用 read_image 等工具查看。用法：只有路网/地形/卫星已把候选压到具体路口或街段后，才把街景作为最终核对；适合覆盖较好的城市与旅游区。KartaView 返回列表含每张距离、heading 朝向、拍摄日期和清晰状态；优先选 100 m 内、朝向与待验证立面一致且清晰的照片（默认 limit 5，可设 1–8；不想先下载图片时可设 download=false 只看列表），不宜一次下载多张，先看列表再挑。读图核对独特店招/门牌/路牌文字、连续店面顺序、建筑立面、斑马线/车道、路口相对位置、标志性杆件；找不到只能记录“无可用照片”，不能证明不在。自动通道：若填了百度全景 AK 且坐标在中国大陆范围，优先百度全景（中国区 Key 主源，单张静态图）；配置了 KartaView Token 时用 KartaView 账号认证（全球 Key 主源）；任一 Key 通道额度未放行或请求失败，会自动回退到 KartaView 免 Key 公开接口（全球，覆盖稀疏）。没填 Key 时直接使用免 Key 公开接口。内部按实际使用通道登记 1 次配额（streetview_key 或 streetview），模型直接调用即可。KartaView 参数：latitude/longitude；zoomLevel 默认 16；limit 默认 5、最多 1–8 张；download 默认 true；pick 可指定按距离排序下标（0 起）。百度通道使用经纬度固定取中心图（忽略 zoomLevel/limit/pick，download=false 时不下载）；无图/模糊/不在覆盖区须如实说明，不能把缺失当作没有街景。', {
+  const streetview = schema('tuxun_streetview', '查询坐标附近的真实街景/全景照片并默认下载所选一张到本地，再用 read_image 等工具查看。用法：只有路网/地形/卫星已把候选压到具体路口或街段后，才把街景作为最终核对；适合覆盖较好的城市与旅游区。KartaView 返回列表含每张距离、heading 朝向、拍摄日期和清晰状态；优先选 100 m 内、朝向与待验证立面一致且清晰的照片（默认 limit 5，可设 1–8；不想先下载图片时可设 download=false 只看列表），不宜一次下载多张，先看列表再挑。读图核对独特店招/门牌/路牌文字、连续店面顺序、建筑立面、斑马线/车道、路口相对位置、标志性杆件；找不到只能记录“无可用照片”，不能证明不在。自动通道：若填了百度全景 AK 且坐标在中国大陆范围，优先百度全景（中国区 Key 主源，单张静态图）；配置了 KartaView Token 时用 KartaView 账号认证（全球 Key 主源）；任一 Key 通道当前不可用或请求失败，会自动回退到 KartaView 免 Key 公开接口（全球，覆盖稀疏）。没填 Key 时直接使用免 Key 公开接口。内部按实际使用通道记录 1 次用量（streetview_key 或 streetview），不限设置次数，模型直接调用即可。KartaView 参数：latitude/longitude；zoomLevel 默认 16；limit 默认 5、最多 1–8 张；download 默认 true；pick 可指定按距离排序下标（0 起）。百度通道使用经纬度固定取中心图（忽略 zoomLevel/limit/pick，download=false 时不下载）；无图/模糊/不在覆盖区须如实说明，不能把缺失当作没有街景。', {
     latitude: { type: 'number' }, longitude: { type: 'number' },
     zoomLevel: { type: 'number', description: '搜索缩放级别 12–18，默认 16（越大范围越小）' },
     limit: { type: 'number', description: '最多列 1–8 张，默认 5' },
@@ -781,7 +781,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
         lines.push(`选中：下标 ${chosen}，id ${sel.id}（${String(sel.autoImgProcessingResult ?? '').toUpperCase() === 'BLURRED' ? '被标 BLURRED，画质可能已模糊，仍可能看出大致环境' : '非模糊标记'}）。`)
         if (p.download) {
           // KartaView 的 imageProcUrl 在部分照片上返回 HTTP 500；实测 imageLthUrl（约 1K 级）最稳，
-          // 其次缩略图，最后才试处理图。同一次配额内按可靠性顺序回退，不额外扣额度。
+          // 其次缩略图，最后才试处理图。同一次用量记录内按可靠性顺序回退，不额外记录。
           const candidates = [
             ['imageLthUrl', sel.imageLthUrl],
             ['imageThUrl', sel.imageThUrl],

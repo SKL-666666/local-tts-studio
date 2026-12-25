@@ -20,6 +20,24 @@ import { stateDir } from '../src/storage.js'
 const root = path.resolve(import.meta.dirname, '..')
 const tempState = await mkdtemp(path.join(os.tmpdir(), 'tuxun-selftest-'))
 process.env.DSH_TUXUN_STATE_DIR = tempState
+// 测试使用临时策略夹具，避免用户改过 data/quota-policy.json 后把默认预算断言带偏。
+process.env.DSH_TUXUN_POLICY_FILE = path.join(tempState, 'quota-policy.json')
+const sourcePolicy = JSON.parse(await readFile(path.join(root, 'data', 'quota-policy.json'), 'utf8'))
+const fixturePolicy = {
+  ...sourcePolicy,
+  dailyImageLimit: 10,
+  perImageFraction: 0.1,
+  perImageTimeMinutes: 15,
+  dailyTimeMinutes: 180,
+  timeWarnPercent: 80,
+  enforceTimeBudget: true,
+  toolCallLimit: 0,
+  customPrompt: '',
+  services: Object.fromEntries(Object.entries(sourcePolicy.services).map(([name, service]) => [
+    name, { ...service, enabled: true, dailyLimit: 500 },
+  ])),
+}
+await writeFile(process.env.DSH_TUXUN_POLICY_FILE, JSON.stringify(fixturePolicy, null, 2))
 
 try {
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
@@ -32,17 +50,25 @@ try {
   assert.match(patch, /tool-tuxun-ui[\s\S]*?uiOnly: true/)
   assert.match(
     patch,
-    /1\. 分析图片[\s\S]*?2\. 引擎搜索[\s\S]*?3\. 调用知识库[\s\S]*?4\. 查询数据[\s\S]*?5\. 确定位置/,
+    /1\. 分析图片[\s\S]*?2\. 引擎搜索（仅短程定向查证[\s\S]*?3\. 调用知识库[\s\S]*?4\. 查询地理数据[\s\S]*?5\. 确定位置/,
   )
-  assert.match(patch, /至少落到一级行政区\/地级市[\s\S]*?100 米内范围[\s\S]*?10 米级/)
+  assert.match(patch, /0\.22\.0–0\.23\.0 反错案与检索边界优先准则[\s\S]*?可以未收口，不可以假收口/)
+  assert.match(patch, /外部答案污染[\s\S]*?事后验证不等于独立发现[\s\S]*?作者或博主所在地不等于拍摄地/)
+  assert.match(patch, /用户提示是待验证主张，不是事实也不是敌意[\s\S]*?如果用户没暗示这个地名/)
+  assert.match(patch, /地理实测不限，工具活动不等于推理进展/)
+  assert.match(patch, /以图搜图每图最多 2 次；内置 `web_search` 与 `web_fetch` 合计每图最多 6 次/)
+  assert.match(patch, /禁止习惯性上传整图或模糊截图，禁止批量裁剪轮询/)
+  assert.match(patch, /精度由证据决定[\s\S]*?100 米内范围[\s\S]*?10 米级/)
+  assert.doesNotMatch(patch, /禁止弃权，保底给出至少 10 km/)
   // 图寻模式不能阉割默认编程工具，且要提醒模型在预算内大胆用额度与大范围脚本枚举。
   assert.match(patch, /name: '@deepseek-ai\/dsh-tool-pwsh'/)
   assert.match(patch, /name: '@deepseek-ai\/dsh-tool-bash'/)
   assert.match(patch, /name: '@deepseek-ai\/dsh-tool-fs-search'/)
   assert.match(patch, /name: '@deepseek-ai\/dsh-tool-jobs'/)
   assert.doesNotMatch(patch, /不写软件/)
-  assert.match(patch, /不要怜惜额度/)
-  assert.match(patch, /大规模枚举与批处理/)
+  assert.match(patch, /地理实测不限/)
+  assert.match(patch, /大规模本地脚本枚举/)
+  assert.match(patch, /以图搜图每图最多 2 次；内置 `web_search` 与 `web_fetch` 合计每图最多 6 次/)
   const clientSource = await readFile(path.join(root, 'client.js'), 'utf8')
   assert.match(clientSource, /label: '图寻设置'/, '左侧栏应保留图寻设置入口')
   assert.match(clientSource, /id: MAP_TAB_ID/, '右侧栏应保留图寻地点图标签页')
@@ -160,7 +186,7 @@ try {
   assert.match(missingText, /没有检索到/)
   assert.match(missingText, /site:yuque\.com\/chaofun\/tuxun/)
   assert.match(missingText, /https:\/\/www\.bing\.com\/search\?q=/)
-  assert.match(missingText, /tuxun_quota/)
+  assert.match(missingText, /自动计量同一 web_search 硬上限/)
 
   // ---- `/tuxun` 命令：不产生模型消息，直接返回知识库速查结果；JSON 参数传给 handler 即可 ----
   const tuxunCommand = registeredCommands.get('tuxun')
@@ -448,30 +474,27 @@ try {
   process.env.DSH_TUXUN_STATE_DIR = mainStateDir
 
   // 配额：open 已自动登记第 1 张图（img-...-1），封案会结束该图计时；再显式开配额自检图。
-  // 每日 500 次/服务，每图 50 次。
-  // 1) 恰用满本图默认额度 50 → 允许；2) 第 51 次 → 需用户批准，且不扣额度；
-  // 3) approve 后第 51 次 → 允许；4) 新图一次要 450 → 超当日 500，拒绝。
+  // 地理实测不再受设置次数约束，只累计用量；引擎检索按每图硬上限拦截且不可批准追加。
   const qStatus0 = await quota.execute({ action: 'status' })
   assert.match(qStatus0, /今日图片任务：1\/10；暂无当前图片/)
   assert.match(qStatus0, /时间预算：单图 15 分钟；今日 \d+\.\d\/180 分钟/)
-  assert.match(qStatus0, /satellite（卫星\/航拍影像，次查询）：今日 0\/500；本图 —/)
+  assert.match(qStatus0, /satellite（卫星\/航拍影像，次查询）：不限次数，只记录用量；今日已用 0；本图已用 —/)
   assert.match(await quota.execute({ action: 'start_image', title: '配额自检图' }), /今日图片任务已登记：img-\d+-2《配额自检图》（2\/10）/)
-  assert.match(await quota.execute({ action: 'status' }), /satellite（卫星\/航拍影像，次查询）：今日 0\/500；本图 0\/50/)
-  assert.match(await quota.execute({ action: 'acquire', service: 'streetview', units: 50, purpose: '自检用满单图额度' }), /配额允许/)
-  const denied = await quota.execute({ action: 'acquire', service: 'streetview', units: 1, purpose: '自检超额' })
-  assert.match(denied, /配额闸门暂停/)
-  assert.match(denied, /本图已用 50\/50/)
-  assert.match(denied, /尚未扣额度/)
-  assert.match(await quota.execute({ action: 'approve', service: 'streetview', units: 1, note: '   ' }), /无法执行：approve 必须填写 note/)
-  assert.match(await quota.execute({ action: 'approve', service: 'streetview', units: 1, note: '用户说：同意多用一次' }), /已登记用户批准/)
-  const approvedCall = await quota.execute({ action: 'acquire', service: 'streetview', units: 1, purpose: '自检经批准的超额' })
-  assert.match(approvedCall, /配额允许/)
-  assert.match(approvedCall, /本图 51\/50\+已批 1/)
+  assert.match(await quota.execute({ action: 'status' }), /satellite（卫星\/航拍影像，次查询）：不限次数，只记录用量；今日已用 0；本图已用 0/)
+  const overSoft = await quota.execute({ action: 'acquire', service: 'streetview', units: 500, purpose: '自检地理实测超旧软预算仍记录' })
+  assert.match(overSoft, /配额允许（不限次数）/)
+  assert.match(overSoft, /streetview 500 次已登记/)
+  assert.match(overSoft, /今日累计 500，本图累计 500/)
+  const extraGeo = await quota.execute({ action: 'acquire', service: 'streetview', units: 1, purpose: '自检继续记录' })
+  assert.match(extraGeo, /配额允许（不限次数）/)
+  assert.match(extraGeo, /今日累计 501，本图累计 501/)
+  assert.match(await quota.execute({ action: 'acquire', service: 'reverse_image', units: 2, purpose: '自检用满硬上限' }), /配额允许（引擎检索受限）/)
+  const capDenied = await quota.execute({ action: 'acquire', service: 'reverse_image', units: 1, purpose: '自检超硬上限' })
+  assert.match(capDenied, /引擎检索硬上限：reverse_image 本图最多 2 次，已用 2 次/)
+  assert.match(capDenied, /不可申请追加/)
+  assert.match(await quota.execute({ action: 'approve', service: 'reverse_image', units: 1, note: '用户说：试图追加' }), /不允许追加额度/)
   assert.match(await quota.execute({ action: 'acquire', service: 'mystery', units: 1 }), /未知服务/)
   assert.match(await quota.execute({ action: 'start_image', title: '第二张' }), /今日图片任务已登记：img-\d+-3《第二张》（3\/10）/)
-  const dailyDenied = await quota.execute({ action: 'acquire', service: 'streetview', units: 450 })
-  assert.match(dailyDenied, /今日总额度不足/)
-  assert.match(dailyDenied, /今日已用 51\/500/)
   for (let i = 4; i <= 10; i++) assert.match(await quota.execute({ action: 'start_image', title: `占位图 ${i}` }), /已登记/)
   const overImages = await quota.execute({ action: 'start_image', title: '第十一张' })
   assert.match(overImages, /配额拒绝：今日图片任务已达上限 10\/10/)
@@ -480,16 +503,17 @@ try {
   // 状态文件确实落盘（临时目录），并能从磁盘读回；真实用户目录不受影响。
   assert.equal(stateDir(), tempState)
   const quotaDisk = JSON.parse(await readFile(path.join(tempState, 'quota.json'), 'utf8'))
-  assert.equal(quotaDisk.usage.streetview, 51)
+  assert.equal(quotaDisk.usage.streetview, 501)
+  assert.equal(quotaDisk.usage.reverse_image, 2)
   assert.equal(quotaDisk.images.length, 10)
-  assert.equal(quotaDisk.imageUsage[quotaDisk.images[1].id].streetview, 51)
+  assert.equal(quotaDisk.imageUsage[quotaDisk.images[1].id].streetview, 501)
   const ledgerDisk = JSON.parse(await readFile(path.join(tempState, 'ledger.json'), 'utf8'))
   assert.equal(ledgerDisk.cases.length, 1)
   assert.equal(ledgerDisk.cases[0].status, 'closed')
   assert.equal(ledgerDisk.cases[0].summary, '自检结束：仅验证结构，不代表真实定位。')
 
   // ---- 外部地理数据工具：用 mock fetch 验证真实 URL 用法、解析、本地存图与自动预占配额；不消耗任何真实网络额度 ----
-  const originalPolicy = JSON.parse(await readFile(path.join(root, 'data', 'quota-policy.json'), 'utf8'))
+  const originalPolicy = JSON.parse(await readFile(process.env.DSH_TUXUN_POLICY_FILE, 'utf8'))
   assert.equal(originalPolicy.services.geocode.enabled, true)
   assert.equal(originalPolicy.services.geocode.dailyLimit, 500)
   const geoDir = path.join(tempState, 'geo-artifacts')
@@ -817,7 +841,7 @@ try {
       fuzzyQuality: fuzzy.quality.level,
       weakFallback: noisy.fallback.recommended,
     },
-    quotaChecks: { perImageBase: 50, approvedExtra: 1, dailyUsed: 51, dailyLimit: 500, imageLimit: 10 },
+    quotaChecks: { geoUnlimitedRecorded: 501, reverseImageHardCap: 2, imageLimit: 10 },
     ledgerChecks: { hypotheses: exported.hypotheses.length, evidence: exported.evidence.length },
     geoChecks: {
       tools: Object.keys(mockGeoTools), autoReserved: geoAcquireLog,

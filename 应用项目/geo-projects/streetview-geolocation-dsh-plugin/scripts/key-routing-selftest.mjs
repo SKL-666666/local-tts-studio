@@ -81,7 +81,7 @@ try {
   assert.match(ttPath, /tomtom-sat-/)
   assert.equal((await readFile(ttPath)).length, 4)
 
-  // Key 配额闸门拒绝：不请求主源，自动改用 Esri 免 Key，并明确标出回退。
+  // Key 主源显式停用：不请求主源，自动改用 Esri 免 Key，并明确标出回退。
   calls = []
   acquired = []
   const denyKey = async ({ service }) => {
@@ -96,7 +96,7 @@ try {
   assert.equal(calls.length, 1)
   assert.equal(new URL(calls[0].url).hostname, 'server.arcgisonline.com')
   assert.match(out, /Esri World Imagery（免 Key 备选）/)
-  assert.match(out, /TomTom Orbis Satellite（Key 主源） 配额闸门未放行/)
+  assert.match(out, /TomTom Orbis Satellite（Key 主源） 当前不可用（服务停用或墙钟到点）/)
   assert.match(out, /通道回退说明/)
 
   // Key 主源 HTTP 429（额度/频率耗尽）：该通道已预占 1 次不退，切到 Esri 并需再登记备选额度。
@@ -116,7 +116,7 @@ try {
   assert.match(out, /已自动改用当前成功通道/)
   assert.ok(!out.includes(TC))
 
-  // ---- 街景：中国范围百度 Key 优先；Key 额度耗尽自动回退 KartaView 免 Key ----
+  // ---- 街景：中国范围百度 Key 优先；Key 主源停用自动回退 KartaView 免 Key ----
   calls = []
   acquired = []
   const fetchStreet = async (input, init = {}) => {
@@ -143,7 +143,7 @@ try {
   const denyStreetKey = async ({ service }) => {
     acquired.push(service)
     return service === 'streetview_key'
-      ? { allowed: false, reason: 'daily_limit', service: 'streetview_key', label: '街景主源（Key 通道）', dailyLimit: 2500, usedToday: 2500, perImageLimit: 250 }
+      ? { allowed: false, reason: 'service_disabled', service: 'streetview_key', label: '街景主源（Key 通道）', dailyLimit: 2500, usedToday: 0, perImageLimit: 250 }
       : { allowed: true }
   }
   tools = createGeoTools({ fetchImpl: fetchStreet, acquire: denyStreetKey, artifactDir })
@@ -153,7 +153,7 @@ try {
   assert.match(calls[0].url, /api\.kartaview\.org/)
   assert.equal(calls[0].headers['Access-Token'], undefined)
   assert.match(out, /KartaView 公开接口（免 Key 备选）/)
-  assert.match(out, /百度全景（中国区 Key 主源） 配额闸门未放行/)
+  assert.match(out, /百度全景（中国区 Key 主源） 当前不可用（服务停用或墙钟到点）/)
 
   // ---- 境外：KartaView Token 放请求头、不输出；未填 Key 的既有免 Key 行为由 selftest 覆盖 ----
   calls = []

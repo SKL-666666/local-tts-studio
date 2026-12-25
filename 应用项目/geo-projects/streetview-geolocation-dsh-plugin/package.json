@@ -1,7 +1,7 @@
 {
   "name": "dsh-tuxun-knowledge",
-  "version": "0.21.3",
-  "description": "图寻模式：多模式检索的《图寻文档》知识库、实时地理数据工具（地名/路网方向与轴匹配/地形山脊仰角/卫星/街景，免 Key 可用并可配服务 Key 优先）、自动裁切放大读图、百度识图反向图片搜索、证据账本（含候选坐标/把握度）、配额与每题时长/工具次数闸门、左侧栏图寻设置、右侧栏候选地点地图、带完整代码工具与实战方法提示的街景定位 Agent 预设",
+  "version": "0.23.0",
+  "description": "图寻模式：多模式检索的《图寻文档》知识库、实时地理数据工具（地名/路网方向与轴匹配/地形山脊仰角/卫星/街景，免 Key 可用并可配服务 Key 优先）、自动裁切放大读图、每图限 2 次的百度识图反查、每图限 6 次的内置联网搜索/抓取、地理实测与本地脚本不限设置次数、证据账本、配额与墙钟闸门、左侧栏图寻设置、右侧栏候选地点地图、带反错案与检索边界规则的高强度推理定位预设",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
@@ -24,6 +24,7 @@
     "scripts/map-selftest.mjs",
     "scripts/insight-selftest.mjs",
     "scripts/settings-selftest.mjs",
+    "scripts/search-boundaries-selftest.mjs",
     "scripts/image_views.py",
     "scripts/map-ui-selftest.mjs"
   ],

@@ -1,5 +1,5 @@
 /**
- * 图寻参数面板的 Host 接口（只注册到本机 Web GUI 的带鉴权路由）。
+ * 图寻设置面板的 Host 接口（只注册到本机 Web GUI 的带鉴权路由）。
  *
  * GET  /plugins/dsh-tuxun-knowledge/config  → 策略原文 + 今日配额状态 + Key 是否已配置（不回传明文）
  * POST /plugins/dsh-tuxun-knowledge/config  → 校验策略；可同时保存/清除服务 Key，立即生效

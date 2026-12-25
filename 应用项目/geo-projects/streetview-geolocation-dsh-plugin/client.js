@@ -258,16 +258,16 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
             h('div', { className: 'txp-stat-note' }, status.activeImage?.id || '开始第一张图片任务后自动创建'),
           ),
           h('div', { className: 'txp-stat' },
-            h('div', { className: 'txp-stat-label' }, '每图每服务比例'),
+            h('div', { className: 'txp-stat-label' }, '计次服务每图比例'),
             h('div', { className: 'txp-stat-value' }, Number(status.fraction) * 100 + '%'),
-            h('div', { className: 'txp-stat-note' }, '时区 ' + (status.timezone || '—') + ' · 今日审计 ' + (status.auditsToday ?? 0) + ' 条'),
+            h('div', { className: 'txp-stat-note' }, '仅适用于尚未豁免的计次服务；地理实测不限次数 · 时区 ' + (status.timezone || '—')),
           ),
           tb ? h('div', { className: 'txp-stat' },
             h('div', { className: 'txp-stat-label' }, '今日时间预算'),
             h('div', { className: 'txp-stat-value', style: { fontSize: '17px' } }, minutesText(tb.dailyUsedSeconds) + ' / ' + tb.dailyMinutes + ' 分钟'),
             h('div', { className: 'txp-stat-note' },
               '本图 ' + (tb.active ? minutesText(tb.perImageUsedSeconds) + ' / ' + tb.perImageMinutes + ' 分钟' : '未计时') +
-              (tb.active ? ' · 工具 ' + (tb.toolCallsUsed ?? 0) + ' / ' + (tb.toolCallLimit ?? '—') + ' 次' : '') +
+              (tb.active ? ' · 可选普通工具 ' + (tb.toolCallsUsed ?? 0) + ' / ' + (tb.toolCallLimit ? tb.toolCallLimit : '不限') + ' 次' : '') +
               ' · 提醒 ' + tb.warnPercent + '% · ' + (tb.enforce ? '到点暂停外部查询' : '仅提醒'),
             ),
           ) : null,
@@ -276,21 +276,36 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
           'div',
           { className: 'txp-services', style: { marginTop: '10px' } },
           ...Object.entries(services).map(([name, item]) => {
-            const cap = Number(item.dailyLimit) || 1
             const count = Number(item.usedToday) || 0
-            const pct = Math.min(100, Math.max(0, Math.round((count / cap) * 100)))
-            const warn = count >= cap
             const unit = item.unit || '次'
+            const unlimited = item.unlimited === true
+            const hardCapped = item.hardCapped === true
+            const cap = Number(item.dailyLimit) || 1
+            const activeCount = Number(item.usedByActiveImage) || 0
+            const perImageCap = Number(item.perImageLimit) || 1
+            const pct = unlimited ? 0 : hardCapped
+              ? Math.min(100, Math.max(0, Math.round((activeCount / perImageCap) * 100)))
+              : Math.min(100, Math.max(0, Math.round((count / cap) * 100)))
+            const warn = !unlimited && (hardCapped ? activeCount >= perImageCap : count >= cap)
+            const valueText = unlimited
+              ? count + ' ' + unit + '（不限次数）'
+              : hardCapped
+                ? '今日已登记 ' + count + ' ' + unit
+                : count + ' / ' + cap + ' ' + unit
+            const noteText = unlimited
+              ? '地理实测：自动登记，只记录用量 · 本图已登记 ' + activeCount + ' ' + unit
+              : hardCapped
+                ? '每图硬上限 ' + perImageCap + ' ' + unit + ' · 本图已用 ' + activeCount + '（不可追加）'
+                : '每图上限 ' + (item.perImageLimit ?? '—') + ' ' + unit + ' · 当前图已用 ' + activeCount +
+                  (item.approvedExtraForActiveImage ? '（另批 ' + item.approvedExtraForActiveImage + '）' : '')
             return h(
               'div',
               { className: 'txp-stat', key: name },
-              h('div', { className: 'txp-stat-label' }, (item.label || name) + (item.enabled === false ? '（已停用）' : '') + ' · 今日已用'),
-              h('div', { className: 'txp-stat-value', style: { fontSize: '16px' } }, count + ' / ' + cap + ' ' + unit),
-              h('div', { className: 'txp-bar' }, h('i', { style: { width: pct + '%' } })),
+              h('div', { className: 'txp-stat-label' }, (item.label || name) + (item.enabled === false ? '（已停用）' : '') + (unlimited ? ' · 今日已登记' : ' · 今日已用')),
+              h('div', { className: 'txp-stat-value', style: { fontSize: '16px' } }, valueText),
+              unlimited ? null : h('div', { className: 'txp-bar' }, h('i', { style: { width: pct + '%' } })),
               h('div', { className: 'txp-stat-note' },
-                '每图上限 ' + (item.perImageLimit ?? '—') + ' ' + unit +
-                ' · 当前图已用 ' + (item.usedByActiveImage ?? 0) +
-                (item.approvedExtraForActiveImage ? '（另批 ' + item.approvedExtraForActiveImage + '）' : ''),
+                noteText,
               ),
             )
           }),
@@ -712,8 +727,8 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
                   'div',
                   { className: 'txp-card' },
                   h('div', { className: 'txp-card-head' },
-                    h('h2', { className: 'txp-card-title' }, '各服务每日额度'),
-                    h('span', { className: 'txp-muted' }, '用于配额闸门；实际免费额度以服务商为准'),
+                    h('h2', { className: 'txp-card-title' }, '服务开关与限制'),
+                    h('span', { className: 'txp-muted' }, '地理实测不限次数；以图搜图和联网检索有每图硬上限'),
                   ),
                   h(
                     'div',
@@ -722,6 +737,8 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
                       const live = status?.services?.[name]
                       const unit = live?.unit || cfg.unit || '次'
                       const svcEnabled = draft.services?.[name]?.enabled !== false
+                      const unlimited = live?.unlimited === true || ['geocode', 'satellite', 'satellite_key', 'road', 'terrain', 'terrain_key', 'streetview', 'streetview_key', 'other'].includes(name)
+                      const hardCapped = live?.hardCapped === true || ['reverse_image', 'web_search'].includes(name)
                       return h(
                         'div',
                         { className: 'txp-svc' + (svcEnabled ? '' : ' off'), key: name },
@@ -734,16 +751,24 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
                             type: 'checkbox', checked: svcEnabled,
                             onChange: (event) => setServiceEnabled(name)(event.target.checked),
                           }),
-                          '启用此服务（停用后 acquire 会被拒绝）',
+                          '启用此服务（停用后该服务查询会被拒绝）',
                         ),
-                        h(NumField, {
-                          label: '每日上限（' + unit + '）', value: draft.services?.[name]?.dailyLimit ?? '',
-                          min: 1, max: 100000000, step: 1, onChange: setServiceLimit(name), disabled: !svcEnabled,
-                        }),
+                        unlimited
+                          ? h('div', { className: 'txp-svc-use' }, h('span', null, '不限次数 · 只登记用量，不设每日次数上限'))
+                          : hardCapped
+                            ? h('div', { className: 'txp-svc-use' }, h('span', null, '每图硬上限 ' + (live?.perImageLimit ?? '—') + ' ' + unit + '（不可调，不可追加）'))
+                            : h(NumField, {
+                                label: '每日上限（' + unit + '）', value: draft.services?.[name]?.dailyLimit ?? '',
+                                min: 1, max: 100000000, step: 1, onChange: setServiceLimit(name), disabled: !svcEnabled,
+                              }),
                         h('div', { className: 'txp-svc-use' },
                           h('span', null, svcEnabled
-                            ? '今天已用 ' + (live?.usedToday ?? 0) + ' / ' + (live?.dailyLimit ?? cfg.dailyLimit) + ' ' + unit + ' · 每图上限 ' + (live?.perImageLimit ?? '—')
-                            : '已停用 · 保存后该服务不会被 acquire；如需恢复勾选上方开关'),
+                            ? unlimited
+                              ? '今日已登记 ' + (live?.usedToday ?? 0) + ' ' + unit + ' · 本图已登记 ' + (live?.usedByActiveImage ?? 0) + ' ' + unit
+                              : hardCapped
+                                ? '今日已登记 ' + (live?.usedToday ?? 0) + ' ' + unit + ' · 本图已用 ' + (live?.usedByActiveImage ?? 0) + ' / ' + (live?.perImageLimit ?? '—') + ' ' + unit
+                                : '今天已用 ' + (live?.usedToday ?? 0) + ' / ' + (live?.dailyLimit ?? cfg.dailyLimit) + ' ' + unit + ' · 每图上限 ' + (live?.perImageLimit ?? '—')
+                            : '已停用 · 保存后不会发起该服务查询；如需恢复勾选上方开关'),
                         ),
                       )
                     }),
@@ -756,7 +781,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
                   h('button', { type: 'button', className: 'txp-btn', onClick: reset, disabled: saving || loading }, '恢复为已保存值'),
                 ),
                 h('p', { className: 'txp-note', style: { marginTop: '10px' } },
-                  '配额与时间预算都是本地、工具层的协作式闸门，不改变服务商真实计费；时间按开案到封案的墙钟累计，离开请封案。请把额度设在服务商免费范围之内。保存前会校验参数，非法值会被拒绝且不会覆盖旧文件。',
+                  '地理实测由工具自动登记、不限次数；以图搜图最多 2 次、联网搜索/抓取合计最多 6 次（每图，由工具层计量）。时间预算按开案到封案的墙钟累计，离开请封案；上游真实限流与计费仍以服务商为准。保存前会校验参数，非法值会被拒绝且不会覆盖旧文件。',
                 ),
               )
             : h('div', { className: 'txp-card' }, h('span', { className: 'txp-muted' }, loading ? '正在读取参数…' : '没有可编辑的参数')),

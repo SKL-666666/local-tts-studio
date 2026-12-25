@@ -11,7 +11,7 @@
  *   4) 若存在 simipic.firstUrl，再 GET 相似图片 JSON 接口取来源页面。
  *
  * 百度随时可能改反爬或页面结构；失败时返回可读说明，不伪造结果。每次工具调用
- * 在真正联网前自动预占 1 次 reverse_image 配额（与其他地理工具一致）。
+ * 在真正联网前自动预留 1 次 reverse_image 每图硬上限额度（0.23.0：每图最多 2 次，不可 approve 追加）。
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -465,14 +465,14 @@ export function createReverseImageTool({
       return decorate(lines.join('\n'))
     } catch (err) {
       if (err instanceof QuotaError) return decorate(`无法执行：${err.message}`)
-      if (err instanceof ReverseImageError) return decorate(`无法执行：${err.message}\n注意：本次 reverse_image 配额已预占 1 次（按策略失败不退）；不要立即原样重试。`)
+      if (err instanceof ReverseImageError) return decorate(`无法执行：${err.message}\n注意：本次 reverse_image 已占用 1 次每图硬上限额度；请先核对原因，不要立即原样重试。`)
       throw err
     }
   }
 
   return {
     name: 'tuxun_reverse_image',
-    description: '用百度识图做反向图片搜索：把本地裁剪图上传到百度识图网页接口（imagePath 必填，JPG/PNG/WebP/GIF/BMP，≤5MB），返回识别出的实体/主题、相同/近同图源标题与链接、相似图片所在网页、结果页，适合寻找地标、招牌、文章来源线索。每次自动预占 1 次 reverse_image 配额；需要本机 Chrome/Edge 仅用于生成百度反爬令牌。结果只是线索，可能被搬运/错配；触发安全验证或失败时不要反复重试。',
+    description: '用百度识图做短程定向反查（不是默认步骤或主要推理手段）：仅对图中清晰、可命名的局部目标使用。把本地裁剪图上传到百度识图接口（imagePath 必填，JPG/PNG/WebP/GIF/BMP，≤5MB），返回实体/主题、同图源标题与链接、相似页面。每图硬性最多 2 次（工具层拦截，不可批准追加），每次自动预占 1 次 reverse_image 配额；禁止整图习惯性上传、批量裁剪轮询、换引擎/语言/关键词刷同图、抓取博主作品或视频文章找答案。需要本机 Chrome/Edge 仅生成百度令牌。结果是可能错配的外部线索，必须按外部答案污染规则处理；触发验证/失败立即停，不重试。',
     parameters: {
       type: 'object',
       properties: {
