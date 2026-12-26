@@ -74,7 +74,7 @@ try {
   assert.match(notice, /工具调用：本图已用 3 次（上限 3 次，余 0 次）/)
   assert.match(notice, /【用户自行设置了普通工具调用上限并已到达】/)
 
-  // 4) 墙钟到点后所有非书签工具被拒；仅账本/配额查看可继续
+  // 4) 0.26.0：墙钟到点只提醒收敛，不禁用任何工具
   await savePolicyDocument({
     ...original, perImageTimeMinutes: 1, dailyTimeMinutes: 5, toolCallLimit: 10, customPrompt: '先文字后地图',
   })
@@ -82,9 +82,10 @@ try {
   let disk = JSON.parse(await readFile(quotaStateFile, 'utf8'))
   disk.images[0].startedAt = new Date(Date.now() - 61_000).toISOString()
   await writeFile(quotaStateFile, JSON.stringify(disk, null, 2))
-  const timeDenied = await checkToolCallBudget({ toolName: 'web_search' })
-  assert.equal(timeDenied.allowed, false)
-  assert.equal(timeDenied.reason, 'per_image_time_exhausted')
+  const timeAllowed = await checkToolCallBudget({ toolName: 'web_search' })
+  assert.equal(timeAllowed.allowed, true)
+  assert.equal(timeAllowed.reason, 'engine_search_metered')
+  assert.match(formatTimeNotice(timeAllowed.timeBudget), /【本图时间预算到点·仅提醒】/)
   assert.equal((await checkToolCallBudget({ toolName: 'tuxun_ledger' })).allowed, true)
 
   // 5) 运行期钩子：pre-execute 真正阻断；动态系统提示段按最新策略读取、清除后返回空
@@ -121,22 +122,21 @@ try {
   assert.equal(sectionOptions.interpolate, false)
   assert.match(sectionOptions.text(), /先文字后地图/)
   let nextCount = 0
-  const blockedTime = await preExecute({ name: 'web_search' }, async () => { nextCount++; return { kind: 'allow' } })
-  assert.equal(blockedTime.kind, 'deny')
-  assert.match(blockedTime.reason, /图寻时间闸门/)
-  assert.equal(nextCount, 0, '被闸门拦截时不得进入 next()/工具执行')
-  assert.equal((await preExecute({ name: 'tuxun_ledger' }, async () => { nextCount++; return { kind: 'allow' } })).kind, 'allow')
-  assert.equal(nextCount, 1, '书签工具应豁免并进入 next()')
+  const allowedTime = await preExecute({ name: 'tuxun_ledger' }, async () => { nextCount++; return { kind: 'allow' } })
+  assert.equal(allowedTime.kind, 'allow')
+  assert.equal(nextCount, 1, '时间到点不禁用工具，书签工具直接进入 next()')
+  assert.equal((await preExecute({ name: 'tuxun_enum' }, async () => { nextCount++; return { kind: 'allow' } })).kind, 'allow')
+  assert.equal(nextCount, 2, '时间到点后普通工具仍可执行')
 
   // 放宽时间后用掉剩余第 4 次额度，验证钩子在次数到限后拒绝真实调用
   await savePolicyDocument({ ...original, toolCallLimit: 4, customPrompt: '新的补充要求' })
   const allowedByHook = await preExecute({ name: 'ordinary_external_tool' }, async () => { nextCount++; return { kind: 'allow' } })
   assert.equal(allowedByHook.kind, 'allow')
-  assert.equal(nextCount, 2)
+  assert.equal(nextCount, 3)
   const blockedByCount = await preExecute({ name: 'ordinary_external_tool' }, async () => { nextCount++; return { kind: 'allow' } })
   assert.equal(blockedByCount.kind, 'deny')
   assert.match(blockedByCount.reason, /用户设置了本图部分工具调用上限 4 次，现已用 4 次/)
-  assert.equal(nextCount, 2, '次数到限后不得执行下一次工具')
+  assert.equal(nextCount, 3, '次数到限后不得执行下一次工具')
   assert.match(sectionOptions.text(), /新的补充要求/)
   await savePolicyDocument({ ...original, customPrompt: '' })
   assert.equal(sectionOptions.text(), '', '清除补充提示词后动态段应返回空')
@@ -147,7 +147,8 @@ try {
     defaultToolCallLimit: defaults.toolCallLimit,
     countedUpToLimit: exceeded.used,
     exemptBookkeeping: true,
-    timeGateBlocksTools: true,
+    timeGateBlocksTools: false,
+    timeGateRemindsOnly: true,
     dynamicPromptOrder: sectionOptions.order,
     dynamicPromptCleared: true,
   }))

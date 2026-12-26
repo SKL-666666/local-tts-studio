@@ -96,7 +96,7 @@ try {
   assert.equal(calls.length, 1)
   assert.equal(new URL(calls[0].url).hostname, 'server.arcgisonline.com')
   assert.match(out, /Esri World Imagery（免 Key 备选）/)
-  assert.match(out, /TomTom Orbis Satellite（Key 主源） 当前不可用（服务停用或墙钟到点）/)
+  assert.match(out, /TomTom Orbis Satellite（Key 主源） 当前不可用（服务停用）/)
   assert.match(out, /通道回退说明/)
 
   // Key 主源 HTTP 429（额度/频率耗尽）：该通道已预占 1 次不退，切到 Esri 并需再登记备选额度。
@@ -153,7 +153,7 @@ try {
   assert.match(calls[0].url, /api\.kartaview\.org/)
   assert.equal(calls[0].headers['Access-Token'], undefined)
   assert.match(out, /KartaView 公开接口（免 Key 备选）/)
-  assert.match(out, /百度全景（中国区 Key 主源） 当前不可用（服务停用或墙钟到点）/)
+  assert.match(out, /百度全景（中国区 Key 主源） 当前不可用（服务停用）/)
 
   // ---- 境外：KartaView Token 放请求头、不输出；未填 Key 的既有免 Key 行为由 selftest 覆盖 ----
   calls = []

@@ -407,7 +407,7 @@ const ledgerTool = makeTool({
 
 const quotaTool = makeTool({
   name: 'tuxun_quota',
-  description: '图寻模式的配额与检索限流闸门。{action:"status"} 查看今日图片任务、各服务用量、时间预算与工具调用次数；{action:"start_image",title} 新开一张图片任务（受每天图片上限约束，自动结束上一张计时）；{action:"acquire",service,units,purpose} 为手工外部请求预占额度（内置 web_search/web_fetch、六个地理取数工具与 tuxun_reverse_image 已在执行前自动计量，不要手动重复 acquire）；{action:"approve",service,units,note} 仅对普通服务、且用户明确同意超额后登记原话；{action:"finish_image"} 提前结束当前图计时。硬规则：以图搜图每图最多 2 次，普通联网搜索/抓取 web_search 每图合计最多 6 次，均为硬上限，不可 approve 追加；用完后停止引擎检索，改用知识库、卫星、路网、地形、3D/几何测量、读图和脚本枚举，或未收口。卫星、路网、地形等地理实测工具及本地 3D/几何工具不受设置中的服务次数和通用工具次数门槛约束（只记录用量）；显式停用服务、墙钟时间到点、上游真实限流仍生效。其他服务的每日/单图软预算被拒（approval_required/daily_limit_exhausted/service_disabled/时间到点）时停下说明，不得擅自 approve 或绕过。这是本地协作式闸门，不是 API 服务端配额。',
+  description: '图寻模式的配额与检索限流闸门。{action:"status"} 查看今日图片任务、各服务用量、时间预算与工具调用次数；{action:"start_image",title} 新开一张图片任务（受每天图片上限约束，自动结束上一张计时）；{action:"acquire",service,units,purpose} 为手工外部请求预占额度（内置 web_search/web_fetch、六个地理取数工具与 tuxun_reverse_image 已在执行前自动计量，不要手动重复 acquire）；{action:"approve",service,units,note} 仅对普通服务、且用户明确同意超额后登记原话；{action:"finish_image"} 提前结束当前图计时。硬规则：以图搜图每图最多 2 次，普通联网搜索/抓取 web_search 每图合计最多 6 次，均为硬上限，不可 approve 追加；用完后停止引擎检索，改用知识库、卫星、路网、地形、3D/几何测量、读图和脚本枚举，或未收口。卫星、路网、地形等地理实测工具及本地 3D/几何工具不受设置中的服务次数和通用工具次数门槛约束（只记录用量）；显式停用服务与上游真实限流仍生效。时间预算只提醒尽快收敛，到点不禁用任何工具。其他服务的每日/单图软预算被拒（approval_required/daily_limit_exhausted/service_disabled）时停下说明，不得擅自 approve 或绕过。这是本地协作式闸门，不是 API 服务端配额。',
   properties: {
     action: { type: 'string', description: 'status / start_image / acquire / approve / finish_image', enum: ['status', 'start_image', 'acquire', 'approve', 'finish_image'] },
     service: { type: 'string', description: '服务名：satellite / streetview / road / terrain / reverse_image / web_search / other；web_search 含 web_search+web_fetch，每图硬上限 6；reverse_image 每图硬上限 2' },
@@ -455,7 +455,7 @@ export function apply(ctx, config = {}) {
 
 /**
  * 只属于「图寻模式」实例的运行期控制：
- * 1) tools/pre-execute：墙钟到点或部分工具次数到限后拦截；卫星/路网/地形/3D实测与本地脚本不计入用户设置次数。
+ * 1) tools/pre-execute：仅用户自选的通用工具次数上限或引擎检索硬上限会拦截；时间预算只提醒收敛，不禁用工具；卫星/路网/地形/3D实测与本地脚本不计入用户设置次数。
  *    内置 web_search/web_fetch 在这里自动计量 web_search 的每图 6 次硬上限。
  * 2) systemPrompt 动态段：把「图寻设置」里保存的自定义补充提示词放在系统提示末尾。
  */

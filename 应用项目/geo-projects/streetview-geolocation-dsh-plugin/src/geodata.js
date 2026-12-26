@@ -315,7 +315,7 @@ async function routedExternal({ service, keyService, purpose, decorate, acquire 
       throw err
     }
     if (!grant.allowed) {
-      failures.push(`${provider.label} 当前不可用（服务停用或墙钟到点）`)
+      failures.push(`${provider.label} 当前不可用（服务停用）`)
       if (provider.keyed) keyBucketBlocked = true
       continue
     }

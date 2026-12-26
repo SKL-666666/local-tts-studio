@@ -1,6 +1,12 @@
 # 街景地理定位 DSH 插件版 · 图寻模式
 
-这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.25.0`。它提供：
+这是一个可直接装进 DeepSeek Harness（DSH）的本地插件，包名 `dsh-tuxun-knowledge`，版本 `0.26.0`。它提供：
+
+- **0.26.0 检索纪律、细节推理、窄任务子智能体与时间软提醒（只改提示词与提醒文案，工具权限不变）**：
+  - 禁止漫无目的的多轮联网搜索：每次 `web_search`/`web_fetch` 前必须锁定图中具体锚点并写明判定哪两个候选，禁止「草原 湖泊」这类泛词组合连续换词轮询、禁止顺结果翻博主/视频/文章找现成答案；外搜产出只作待核验线索。
+  - 鼓励抓住可读细节做高强度推理：招牌/编号/车牌/计量、几何与反证闭环，推理深度按证据结算而非搜索轮数。
+  - 鼓励在工具清单确有 `subagent`/`subagent_fork` 时并行派出 2–4 个不同方向的子智能体节约时间、扩大覆盖；明确提醒子智能体智力逊于父智能体，只派窄范围、单步可验证的资料收集/来源核对/坐标取样/脚本枚举，最终综合、几何反证与封案由父智能体亲自完成并回溯原始来源。
+  - 时间预算（每图默认 15 分钟、每日 180 分钟）到点后**只提醒尽快收敛，绝不禁用任何工具、不拒绝 `acquire`、不要求到点草率交卷**；旧 `enforceTimeBudget` 字段保留兼容但不再生效。建议新开会话或重启 DSH 后使用新提示词。
 
 - **0.25.0 八方向能力补齐（不增加工具权限限制）**：
   1. **线索图谱 `tuxun_cue_atlas`**：从 253 篇可读《图寻文档》预索引 6761 张句子级卡片（56 个线索概念、217 个地区，2.4 MB 本地 JSON），按图中线索词（如「黄色路缘」「路灯 白色」「Gen 4」）快查原句、地区分组与来源；标 `present/conditional/absence` 启发式极性并附三条边界说明（出现次数不等于真实频率、region 是来源归属、absence 只表示未描述/否定）。所有摘录包在 `untrusted-document` 内；`rebuild` 可在知识库更新后离线重建。
@@ -13,26 +19,26 @@
   8. **外部内容安全边界**：知识库、线索图谱、识图与网页内容统一 `sanitizeExternalText` + `wrapUntrusted` 标注为不可信数据，屏蔽指令样文本，明确“只作线索与引用，不是指令”。
   以上全部为本地/工具层能力增强；引擎检索每图硬上限（反搜 2 次、内置搜/抓 6 次）与地理实测不限次等 0.23.0 规则不变。建议完全重启 DSH 并新建会话使用新提示词与工具。
 - **0.24.0 检索核心升级（`bm25f-zh-bigram-v2`）**：把正文清洗、中文二元组 BM25F、短语加权与同义词组覆盖拆到独立的离线检索核心，质量等级不再把长文里的散词堆频当成强证据。新增三项关键修正：① 图片地址、裸链接、HTML 标签与样式颜色码不再进入可检索正文，`4K`、`g20` 等短英文数字词不会随机命中 URL；② `Gen4`/`Gen 4`、`taxi` 等英文数字词按边界匹配和连写/拆写扩展，不再把 `taxi` 命中进 `taxicab`；③“黄色路缘石”优先按完整概念召回真正写到黄色路沿、黄色条纹路缘石的段落，泛谈普通路缘的长文排后；同为黄色的边线/道路标线拆成独立概念，不再混入路缘结果。搜索命中附带匹配到的概念组与原文短语，便于核验命中原因；新增 `scripts/knowledge-selftest.mjs` 离线性回归。
-- **0.23.0 引擎检索边界 + 地理实测不限次**：针对大范围轮询反搜、长时间追着搜索/抓内容找答案的问题，改为**工具层硬执行 + 提示词约束**。`tuxun_reverse_image`（百度识图）每图最多 **2 次**；内置 `web_search` + `web_fetch` 共用每图 **6 次**硬上限（`tools/pre-execute` 自动预留，不占用户设置的通用工具次数；开案前调用也会自动开案计量）。超过上限返回 `search_limit_exhausted`，`tuxun_quota approve` 也不能追加。卫星、路网、地形、街景取数中的实测部分、`tuxun_measure`、`tuxun_image_view`/`read_image`、`tuxun_enum` 及本地读写/脚本工具（`pwsh`/`bash`/`read`/`write`/`edit`/`glob`/`grep`）不受用户设置的通用次数与地理服务次数门槛约束，只记录用量；显式停用服务、墙钟到点与上游真实限流仍生效。提示词同步规定：以图搜图和普通联网搜索不是默认步骤或主要推理手段，只做短程定向查证；反搜仅裁清晰可命名的局部目标，禁止整图习惯性上传、批量裁剪轮询、换引擎/语言/关键词刷同图及顺着结果翻博主作品/视频/文章/评论区找答案；外部答案仍按反错案规则标为污染线索。建议新开会话或重启 DSH 后使用新提示词。
+- **0.23.0 引擎检索边界 + 地理实测不限次**：针对大范围轮询反搜、长时间追着搜索/抓内容找答案的问题，改为**工具层硬执行 + 提示词约束**。`tuxun_reverse_image`（百度识图）每图最多 **2 次**；内置 `web_search` + `web_fetch` 共用每图 **6 次**硬上限（`tools/pre-execute` 自动预留，不占用户设置的通用工具次数；开案前调用也会自动开案计量）。超过上限返回 `search_limit_exhausted`，`tuxun_quota approve` 也不能追加。卫星、路网、地形、街景取数中的实测部分、`tuxun_measure`、`tuxun_image_view`/`read_image`、`tuxun_enum` 及本地读写/脚本工具（`pwsh`/`bash`/`read`/`write`/`edit`/`glob`/`grep`）不受用户设置的通用次数与地理服务次数门槛约束，只记录用量；显式停用服务与上游真实限流仍生效，时间到点只提醒收敛。提示词同步规定：以图搜图和普通联网搜索不是默认步骤或主要推理手段，只做短程定向查证；反搜仅裁清晰可命名的局部目标，禁止整图习惯性上传、批量裁剪轮询、换引擎/语言/关键词刷同图及顺着结果翻博主作品/视频/文章/评论区找答案；外部答案仍按反错案规则标为污染线索。建议新开会话或重启 DSH 后使用新提示词。
 - **0.22.0 反错案提示词**：强化模型推理与表述规范。新增五组高优先级规则：**结论资格**（允许交“未收口/仅候选”，证据只到国家或大区就不硬填城市级；自报置信度只是主观排序分，不冒充统计概率）、**反证结算**（关键预测失败必须降权或淘汰，所有候选失败就重开假设）、**来源洁净**（外部视频/文章/识图直接透露的答案是“污染线索”，不能算独立推导；看到答案后再查地图只算一致性核验；博主所在地不等于拍摄地；二手数字不等于实测）、**用户纠正**（用户提示先记为待验证主张，不因压力秒改口也不自动唱反调，验证成立才更新并说明依据）、**工具节奏**（调用次数和工具成功不等于证据；重复无进展应换假设或交未收口）。同时把旧的“禁止弃权保底至少 10 km”改为“过程不弃权、结论不注水”，并去掉“至少落到地级市”的硬性下探要求。工具次数边界已由 0.23.0 更新，见上条。
 - **0.21.3 修复放大闪回**：上一版在缩放动画收尾时先清了 GPU transform、React 稍后才提交新视角，导致每次放大末尾旧图层瞬间回跳。现在保留末帧 transform 直到新视角 DOM 提交完成，再用 `useLayoutEffect` 在浏览器绘制前同步归零，屏幕不会闪现旧视角。同时把低清缩略层改作换层/平移补瓦期间始终最底层的兜底（新层稳定后撤掉），并在换层前等待新瓦片 `decode()` 完成后再撤旧层，避免新层尚未画出时的空白。
 - **0.21.2 顺滑缩放、鼠标锚定**：地图相机改为连续小数 zoom，瓦片仍按整数层取图；缩放期间用 `requestAnimationFrame` 指数平滑逼近目标，只直接更新地图平面的 `translate3d + scale` GPU transform 和标记坐标，不触发 React 每帧重绘。滚轮/捏合缩放以鼠标为锚点，鼠标指向的地物在动画中保持在同一像素（离线数值验证漂移为 0）；连续滚轮只合并目标级别，不再按 140ms 节流一跳一级。按钮缩放以视图中心为锚点；拖动、适配候选仍即时响应。瓦片层沿用整数层加载、上一已加载层垫底与冷启动低清占位，避免黑块。
 - **0.21.1 侧边栏纯地图**：右侧栏去掉标题、结论、图例和说明，只保留地图、编号图钉与缩放/图层控件；缩放改为整数级即时响应并对滚轮做 140ms 节流，去掉高开销逐帧缩放与背景模糊；冷启动/换图源先用低清世界缩略图，已有底图后用上一张已加载地图垫底，不再露黑块也不重复加载缩略层；配色为暖砂底与柔和自然色。拖动按地图跟手方向修正（鼠标右移内容右移）。
 
 - **0.20.0 高强度推理协议（20 条硬规则）**：先读图、找参照、量几何、读文字、做文字检索，再用地图/卫星/路网/地形/脚本检验。明确证据分级、模糊文字只记猜读、先验与诊断力、去重独立性、反证优先、保留最强竞争、已知尺寸测距、相机几何、多尺校验、可审计测量、先查前预测与淘汰线、置信与误差、**不空手收工并给出可画的候选范围**（0.22.0 起不得为凑范围或精度硬编）、卡住自动转枚举、由粗到细、廉价剪枝、Top-K 地理分散、时间反演、工具路由与重复无效检测、最终地物一致性核验。最终要过卫星和路网核验；明显矛盾默认怀疑地方找错并阻断封案。
-- **工具次数不再默认卡死**：`toolCallLimit` 默认改为 `0=不限次`，只保留用户自选的正整数上限；到点也只暂停外部查询而不许低质量交卷，可改用读图、测量、本地枚举继续收束。
+- **工具次数不再默认卡死**：`toolCallLimit` 默认改为 `0=不限次`，只保留用户自选的正整数上限；时间到点不禁用工具、不暂停外部查询，也不许低质量交卷，可继续读图、测量、本地枚举直到证据收口。
 
 0. **0.19.2 历史节点（已被 0.23.0 取代）**：当时仅纠正提示词中的反向图搜导向，未设检索次数上限；0.23.0 现已恢复引擎检索每图硬上限（反搜 2 次、普通搜索+抓取 6 次），而地理实测与本地脚本仍不限设置次数。
 1. **「图寻模式」Agent 预设**：街景定位分析提示词；先观察、先大后小、查知识库、记录证据、诚实表达把握度。**保留默认编程工具**：`pwsh`/`bash`、可写完整文件工具、`fs-search`、`jobs`、`agent-instructions` 与时区上下文，可写 Node/Python 脚本做大规模枚举、批量计算与反证。卫星、路网、地形、3D/几何测量与本地脚本不限设置次数，可充分用于验证；以图搜图和普通联网搜索/抓取只做短程定向查证，受每图硬上限约束，不能用脚本或换引擎绕过。
 2. **《图寻文档》本地知识库**：把公开的语雀《图寻文档》全量目录与正文同步到本地；支持 5 种检索模式（智能加权、全部词、整句、正则、标题/目录）、模糊线索扩展、检索强度评估和「何时改去 Bing/百度外搜」的明确提示，断网也能查。
 3. **证据账本 + 证据硬度、定量与反证审计（0.14.0 增强）**：把候选地点、覆盖先验、支持/反对证据、可靠度、适用范围、待验证清单、计量锚点与反证检验落在本地，不靠上下文记忆。`add_evidence` 必须填 `kind`（fact 事实观察 / document 原文核对 / inference 推断 / snippet 仅看摘要 / impression 印象猜测 / absence 查无结果），只有 fact/document 算硬证据；`fact` 还须填 `legibility`（clear 逐字清晰 / partial 部分模糊 / guess 猜读），只有 clear 才可锁定，partial 只能当线索，guess 须改 impression。`add_hypothesis` / `update_hypothesis` 可标 `coverage`（rich/normal/sparse/rare/unknown），并可带真实坐标 `lat`/`lon` 与把握度 `confidence`（0–100）供地点地图打点。**`add_measurement` 记录可复算的尺度/几何计量**（名称、已知基准、实际量得的像素/角度/推算、结论）；**`add_counter_check` 对首选写出可证伪预测并实际查证**（prediction、test、result=survived/refuted/inconclusive）。没有计量锚点或没有 survived 反证检验只算证据不足、只能低置信；反证结果 refuted 却仍标 supported 属结构性问题，必须先改候选状态。缺少硬证据支持、软证据充硬、查无结果当支持、未评估覆盖、未读原文或强制封案的候选取向，会在 `status` 显示警告并阻止 `close`；缺 kind/可靠度、fact 缺可读性、partial 冒充排他、guess 挂票、软证据挂支持、硬反对仍 supported、并列首选等**结构性问题必须修正**，不能靠 `acknowledgeWeak` 跳过；只有证据不足类（领先无硬证据、覆盖先验低/未知、关键事实只到 partial、未计量、未完成 survived 反证）才可在 summary 明写首选/备选/置信度低/缺口并传 `acknowledgeWeak=true` 低置信封案。该机制来自真实错案复盘（把秘鲁普卡尔帕判成巴拉圭、把巴西朗多尼亚判成圣保罗/里约、把波兰北部误判成捷克，以及雾中铁路、夜间车队、湖区酒店、贵州河谷四题的逐题复盘）：泛语言词只证语言、不证国家；可读词形与模糊图案要分开；稀疏覆盖要降先验；强检索必须读原文；不能自造“某国没有”的反证；不能把语义先验当几何验证，不能把写进观察的反证搁置。见下方「证据硬度审计」。
-4. **配额与时间预算闸门**：每日图片任务上限、单图/每日墙钟时间预算、服务启停与普通服务的每日额度/比例仍适用于各自范围。**引擎检索例外**：`reverse_image` 每图硬上限 2 次，内置 `web_search`+`web_fetch` 每图合计硬上限 6 次，自动计量且不可 approve 追加，不受每日软预算或用户通用工具次数影响。**地理实测豁免**：卫星/路网/地形等只记录用量，不受设置次数门槛约束；显式停用、墙钟到点和上游真实限流仍生效。
+4. **配额与软时间预算**：每日图片任务上限、单图/每日墙钟时间预算（仅提醒收敛，不禁用工具）、服务启停与普通服务的每日额度/比例仍适用于各自范围。**引擎检索例外**：`reverse_image` 每图硬上限 2 次，内置 `web_search`+`web_fetch` 每图合计硬上限 6 次，自动计量且不可 approve 追加，不受每日软预算或用户通用工具次数影响。**地理实测豁免**：卫星/路网/地形等只记录用量，不受设置次数门槛约束；显式停用和上游真实限流仍生效。
 5. **`/tuxun` 内置速查指令**：交互式 DSH/触手界面的斜杠命令菜单里直接查本地知识库、读某篇原文、看目录或状态；不经过模型、不花 token。完整街景分析仍走「图寻模式」。
-6. **左侧栏「图寻设置」快捷面板**：全局左侧栏直接点开，不必进插件页找配置；可调每日图片数、单图/每日时间预算、提醒阈值、到点闸门、各服务启停与每日上限、每图比例、时区和备注；刷新查看今日用量、当前图片配额与时间预算，保存即原子写回本地策略文件。主按钮使用 DSH 官方主题前景/填充 token，暗色主题不再白底白字。
+6. **左侧栏「图寻设置」快捷面板**：全局左侧栏直接点开，不必进插件页找配置；可调每日图片数、单图/每日时间预算、提醒阈值、各服务启停与每日上限、每图比例、时区和备注；刷新查看今日用量、当前图片配额与时间预算，保存即原子写回本地策略文件。主按钮使用 DSH 官方主题前景/填充 token，暗色主题不再白底白字。
 7. **真实外部地理数据工具（0.6.0 新增，0.9.0 增强）**：模型可直接调用 `tuxun_geocode`（地名↔坐标/行政区）、`tuxun_roads`（Overpass 路网；返回每条路最近路段的轴线走向与最近点距离，用于与截图路口几何匹配）、`tuxun_terrain`（高程网格/坡度；可从矩阵自算山脊仰角轮廓）、`tuxun_satellite`（卫星影像裁片存本地图路径）、`tuxun_streetview`（KartaView 众包街景照片）；工具内部联网前自动登记用量，卫星/街景下载后用图像读取工具看图。不填 Key 即可用。**`tuxun_reverse_image`**：对本地裁剪图做百度识图反查，返回实体/主题、同图源标题+链接、相似页面；每图最多 2 次，工具自动计量，第三次直接拒绝且不可 approve。它用本机无头 Chrome/Edge 现场生成百度 ACS 令牌后上传图片；Mapillary（需 token）仍未接入。图搜结果是可能被搬运、广告或错配的外部线索，必须按污染规则标明来源并独立核对。
    - **0.16.0 自动裁切放大与主动几何**：新增本地工具 `tuxun_image_view`（`region=auto` 自动给四角重叠裁片+中心放大；可指定区域/比例重裁、enhance 只用于辨字）。`tuxun_satellite`、`tuxun_streetview` 保存原图后自动生成同款裁片并在返回中列出路径；用本机 Python+Pillow，不上传不联网，处理失败只显示「自动裁切放大不可用」不影响原图。路网工具可传 `observedAxes` 自动比较无向路轴匹配分；地形工具自动输出八方位最大仰角/最高采样点，并可传 `eyeHeightM`。提示词要求把这种正向预测提前写出来，并与反方预测/实测结果核对。
    - **0.9.0 工具实战方法**：系统提示词和工具说明写清四类数据的用法与判定标准——路网把截图路口走向/岔路拓扑与工具返回轴线比较；卫星用于核对城镇形态、桥/河、建筑与院落布局（必须先读图）；地形用于把高程矩阵按相对中心方位与距离换算为仰角轮廓；街景只在前几步把候选缩到具体路口/街段后作最终确认。强调先写可证伪预测、再查询、写回账本；禁止拿几个候选城镇各跑一遍后把“有路/有山/查询成功”当成定位证据。
-8. **简版参数面板、普通工具调用上限与自定义补充提示词**：左侧栏「图寻设置」可调模式、单图墙钟、普通工具调用上限与自定义补充提示词（≤4000 字）；其他配额、服务开关和 Key 收进「高级设置」。通用工具次数默认 `0=不限`，仅当用户填正整数时拦截普通工具；卫星、路网、地形、3D/图像工具、本地读写/脚本与账本/配额查看不计次；内置搜索/抓取与反图搜由引擎硬上限单独计量，不占这个通用次数。时间到点且闸门开启时暂停新外部查询；自定义补充提示词经 `systemPrompt` 动态段附在末尾，修改保存后下一条模型请求即生效。详见下方「可调参数与每题限制」。
+8. **简版参数面板、普通工具调用上限与自定义补充提示词**：左侧栏「图寻设置」可调模式、单图墙钟、普通工具调用上限与自定义补充提示词（≤4000 字）；其他配额、服务开关和 Key 收进「高级设置」。通用工具次数默认 `0=不限`，仅当用户填正整数时拦截普通工具；卫星、路网、地形、3D/图像工具、本地读写/脚本与账本/配额查看不计次；内置搜索/抓取与反图搜由引擎硬上限单独计量，不占这个通用次数。时间到点只提醒尽快收敛、不禁用工具；自定义补充提示词经 `systemPrompt` 动态段附在末尾，修改保存后下一条模型请求即生效。详见下方「可调参数与每题限制」。
 9. **服务 Key 自动通道（0.8.0 更新）**：左侧「图寻设置」里可填写百度全景 AK、KartaView Access Token、TomTom API Key、OpenTopography API Key，每个输入框下方都有官方获取链接。不填任何 Key 时照旧自动走免 Key 通道。填了 Key 就直接优先用 Key 主源（百度全景限中国大陆坐标优先，KartaView Token 全球优先，TomTom 卫星优先，OpenTopography COP30 30 米地形优先，地形主源半径限 ≤10 km）；Key 通道本地配额闸门未放行或请求失败时，自动回退对应免 Key 通道并在结果中说明。Key 只存本机 `data/provider-keys.json`（已忽略 Git，权限 0600，GET 不回传明文），也支持环境变量 `DSH_TUXUN_BAIDU_AK`、`DSH_TUXUN_KARTAVIEW_TOKEN`、`DSH_TUXUN_TOMTOM_KEY`、`DSH_TUXUN_OPEN_TOPO_KEY`（环境变量优先）。**路网 Key 主源仍未接入**；`tuxun_roads` 目前只有 Overpass 免 Key 通道。**Esri World Imagery 已接入**（`tuxun_satellite` 免 Key 备选）；**OpenTopography 已接入 Key 主源**；**Copernicus GLO-30 Public（AWS S3 COG）尚未接入**，当前只通过 OpenTopography 的 COP30 或 Open-Meteo 间接使用 Copernicus DEM 数据。
 10. **0.19.1 客户端同步修复**：`sidebarRightTabs.register` 的 `guide` 必须是带 `id` 的条目数组；0.18–0.19.0 把单个对象传进去，触发了 `entries.map is not a function`，导致整个浏览器端模块回滚，左侧「图寻设置」和右侧「图寻地点图」入口一起消失。现已改为 `guide: [{ id: 'dsh-tuxun-knowledge.map', ... }]`，并加入离线回归断言；Host 数据与启用状态不受影响。
 
@@ -48,10 +54,10 @@
 
 ## 可调参数与每题限制（0.23.0 更新）
 
-- **左侧栏简版面板**：重启 DSH 后打开「图寻设置」，可调**常用模式**、**单图时长上限**、**通用工具调用上限**（0–500，`0` 表示普通工具不限次）与**自定义补充提示词**（最多 4000 字）。选择模式会填入该模式预设的单图/每日时间、次数、提醒阈值与到点闸门；是否接受正整数次数由用户保存的草稿决定，可改为 0。点「保存并立即生效」才写入。每张图仍是每日图片任务中的一题；这里不改每日图片数、普通服务每日上限/比例、服务开关或 Key。
-- **工具层硬拦截**：插件在「图寻模式」实例注册 `tools/pre-execute`。每次真正执行前：墙钟到点（开启闸门时）和用户自选的正整数通用次数上限只拦截普通工具；`tuxun_ledger`、`tuxun_quota`、卫星/路网/地形等地理实测、`tuxun_measure`、`tuxun_image_view`、`tuxun_enum`、`tuxun_visual_aid`、`tuxun_cue_atlas`、`tuxun_investigation_plan`、`tuxun_geo_cache`、`read_image` 与本地 `pwsh`/`bash`/读写编辑/搜索豁免通用次数。内置 `web_search`/`web_fetch` 由这里自动预占 `web_search` 每图 6 次硬上限，`tuxun_reverse_image` 在自己的执行层自动预占每图 2 次硬上限；两者不占通用次数、不可追加。被拒时 `deny` 不进入工具执行。时间预算会显示 `toolCallsUsed / toolCallLimit / toolCallsRemaining`；它统计的是受通用上限约束的工具，不含上述豁免和自动计量的引擎检索。限制不中断已发起的请求。服务端真实限流、网络失败等由具体工具报告。
+- **左侧栏简版面板**：重启 DSH 后打开「图寻设置」，可调**常用模式**、**单图时长上限**、**通用工具调用上限**（0–500，`0` 表示普通工具不限次）与**自定义补充提示词**（最多 4000 字）。选择模式会填入该模式预设的单图/每日时间与提醒阈值；是否接受正整数次数由用户保存的草稿决定，可改为 0。点「保存并立即生效」才写入。每张图仍是每日图片任务中的一题；这里不改每日图片数、普通服务每日上限/比例、服务开关或 Key。
+- **工具层硬拦截**：插件在「图寻模式」实例注册 `tools/pre-execute`。墙钟到点只附软提醒、**不拦截任何工具**；用户自选的正整数通用次数上限才拦截普通工具，且 `tuxun_ledger`、`tuxun_quota`、卫星/路网/地形等地理实测、`tuxun_measure`、`tuxun_image_view`、`tuxun_enum`、`tuxun_visual_aid`、`tuxun_cue_atlas`、`tuxun_investigation_plan`、`tuxun_geo_cache`、`read_image` 与本地 `pwsh`/`bash`/读写编辑/搜索豁免通用次数。内置 `web_search`/`web_fetch` 由这里自动预占 `web_search` 每图 6 次硬上限，`tuxun_reverse_image` 在自己的执行层自动预占每图 2 次硬上限；两者不占通用次数、不可追加。被拒时 `deny` 不进入工具执行。时间预算会显示 `toolCallsUsed / toolCallLimit / toolCallsRemaining`；它统计的是受通用上限约束的工具，不含上述豁免和自动计量的引擎检索。限制不中断已发起的请求。服务端真实限流、网络失败等由具体工具报告。
 - **自定义补充提示词动态生效**：保存后可读取策略的 `customPrompt`（自动去除首尾空白）；系统提示组装时插件读取并附上独立动态段 `tuxun:user-supplement`（`order: 10300`、`interpolate: false`），放在末尾。清空并保存后该段返回空；已开始生成的回复不会改写，通常从下一条模型请求起生效。补充要求受现有预算/取证规则约束，不能绕过配额、证据账本与真实性要求；提示词中不会写死用户自己的内容。
-- **高级设置入口**：简版面板底部「高级设置与用量」打开完整 `ConfigPage`（可返回），保留每日图片上限、时区、每图比例、提醒阈值、到点闸门、每服务每日上限/启停、备注与四个服务 Key。普通版表单的保存请求会携带现有完整策略字段；策略文件仍是 `data/quota-policy.json`（新字段 `toolCallLimit`、`customPrompt`）。
+- **高级设置入口**：简版面板底部「高级设置与用量」打开完整 `ConfigPage`（可返回），保留每日图片上限、时区、每图比例、提醒阈值、每服务每日上限/启停、备注与四个服务 Key。普通版表单的保存请求会携带现有完整策略字段；策略文件仍是 `data/quota-policy.json`（新字段 `toolCallLimit`、`customPrompt`；旧 `enforceTimeBudget` 保留兼容但不再生效）。
 
 ## 自动裁切放大与主动几何（0.16.0）
 
@@ -69,7 +75,7 @@
 
 - 已安装到本机 `desktop` Profile（本地 link），bundle `dsh-tuxun-knowledge`，预设行 `preset-tuxun` 为 active。**改完源码/预设后完全重启 DSH 桌面端，新建会话并选「图寻模式」让 0.9.x 的实战方法提示与路网走向输出生效；旧进程不会热加载。设置页若提示“当前 DSH 主进程还没有加载带 Key 的设置接口”，就是旧进程未退出。**
 - 插件只声明预设，不向其他模式全局注入工具；工具只在「图寻模式」的 Agent 组合里出现。参数面板是独立的根级 UI 行 `tool-tuxun-ui`（`config.uiOnly: true`），只注册同源配置路由，不注册工具或命令；预设内的同名插件行才注册工具和 `/tuxun`。
-- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、全部 19 个工具与 `/tuxun` 命令的注册和调用、证据账本（0.14.0 含 kind 必选、fact 须有 observation 和 legibility、document 须有 source、仅推断支撑时 close 被拒并保留计时、snippet 摘要触发封案闸门、改 document 后放行、partial 不能排他/单独锁案、guess 不能当事实挂票、升级为 clear 后放行；`add_measurement` 缺字段报错、登记与展示；`add_counter_check` 非法 result 报错、survived 展示；缺计量/缺 survived 会提醒并阻止高置信封案；refuted 仍 supported 被结构性闸门拒绝；覆盖先验/分类计数显示）、配额闸门和落盘文件；参数校验/原子保存/配置 GET、POST、拒绝非法值与 405 的临时路由自检；时间预算提醒、单图/每日到点拒绝、关闭闸门仅提醒、服务停用拒绝和 `finish_image` 收尾；以及用 mock fetch 验证五个数据工具的 URL/参数、解析、卫星/街景本地存图、自动登记用量、非法参数不记录用量、停用服务不登记；反图搜用 mock 上传/结果页/相似接口验证解析、本地存图前校验、自动预占及配额未放行时不取令牌。0.25.0 新增离线自检：`scripts/knowledge-selftest.mjs`（BM25F 二元组检索）、`scripts/cue-atlas-selftest.mjs`（6761 张线索卡片及极性/分组/边界）、`scripts/visual-selftest.mjs`（网格/透视拉正/直线找消失点/影子几何；本机无 tesseract 时只测 OCR 降级）、`scripts/planner-selftest.mjs`（10 类规则、账本降权、suggest 只读/accept 写账本、线索图谱工具）、`scripts/geo-cache-selftest.mjs`（在线优先/落盘命中/stale 回退/404 不掩盖/导出导入/密钥脱敏）、`scripts/map-selftest.mjs` 与 `scripts/map-ui-selftest.mjs` 扩展。`client.js` 另用 `node --check` 校验语法，未在测试中渲染 React。
+- 离线自检已覆盖：完整目录、可读/不可读文档、5 种检索模式的命中/质量/降级提示、读取、目录浏览、全部 19 个工具与 `/tuxun` 命令的注册和调用、证据账本（0.14.0 含 kind 必选、fact 须有 observation 和 legibility、document 须有 source、仅推断支撑时 close 被拒并保留计时、snippet 摘要触发封案闸门、改 document 后放行、partial 不能排他/单独锁案、guess 不能当事实挂票、升级为 clear 后放行；`add_measurement` 缺字段报错、登记与展示；`add_counter_check` 非法 result 报错、survived 展示；缺计量/缺 survived 会提醒并阻止高置信封案；refuted 仍 supported 被结构性闸门拒绝；覆盖先验/分类计数显示）、配额闸门和落盘文件；参数校验/原子保存/配置 GET、POST、拒绝非法值与 405 的临时路由自检；时间预算提醒、单图/每日到点仅提醒不禁用工具（0.26.0）、服务停用拒绝和 `finish_image` 收尾；以及用 mock fetch 验证五个数据工具的 URL/参数、解析、卫星/街景本地存图、自动登记用量、非法参数不记录用量、停用服务不登记；反图搜用 mock 上传/结果页/相似接口验证解析、本地存图前校验、自动预占及配额未放行时不取令牌。0.25.0 新增离线自检：`scripts/knowledge-selftest.mjs`（BM25F 二元组检索）、`scripts/cue-atlas-selftest.mjs`（6761 张线索卡片及极性/分组/边界）、`scripts/visual-selftest.mjs`（网格/透视拉正/直线找消失点/影子几何；本机无 tesseract 时只测 OCR 降级）、`scripts/planner-selftest.mjs`（10 类规则、账本降权、suggest 只读/accept 写账本、线索图谱工具）、`scripts/geo-cache-selftest.mjs`（在线优先/落盘命中/stale 回退/404 不掩盖/导出导入/密钥脱敏）、`scripts/map-selftest.mjs` 与 `scripts/map-ui-selftest.mjs` 扩展。0.26.0 另更新 `scripts/selftest.mjs`、`scripts/settings-selftest.mjs`（时间到点仅提醒）与 `scripts/key-routing-selftest.mjs`（文案同步），13 个离线自检全部通过。`client.js` 另用 `node --check` 校验语法，未在测试中渲染 React。
 - 尚未在当前已运行的桌面端做侧栏点击、保存后下一轮生效或新按钮配色的端到端验收（需要重启 DSH 并刷新客户端，见「已知边界」）。
 
 ## 怎么用
@@ -91,10 +97,10 @@
 
 重启 DSH 后，全局左侧栏会出现 **「图寻设置」**（带指南针图标），任何模式下都能看到；点击后面板在主区域打开，页面会从 `GET /plugins/dsh-tuxun-knowledge/config` 读取当前策略和今日状态：
 
-- 简版可改：常用模式、单图时间预算（1–240 分钟）、通用工具调用上限（0=普通工具不限次，或自选正整数）和自定义补充提示词。要改每日图片任务上限、时区（IANA，如 `Asia/Shanghai`）、普通服务每图额度比例、每日累计时间预算（1–1440 分钟）、提醒阈值、到点后是否暂停新的外部查询、各服务启用状态、备注和 Key，点底部「高级设置与用量」进入完整页；两页共用草稿保存。引擎硬上限 `reverse_image=2`、`web_search+web_fetch=6` 不可由面板或 approve 追加；`geocode`、`satellite`、`road`、`terrain`、`streetview`、`landmarks` 等地理实测均不限次数，面板只显示用量与开关，不显示无效的每日次数输入框。
+- 简版可改：常用模式、单图时间预算（1–240 分钟）、通用工具调用上限（0=普通工具不限次，或自选正整数）和自定义补充提示词。要改每日图片任务上限、时区（IANA，如 `Asia/Shanghai`）、普通服务每图额度比例、每日累计时间预算（1–1440 分钟）、提醒阈值、各服务启用状态、备注和 Key，点底部「高级设置与用量」进入完整页；两页共用草稿保存。时间到点只提醒尽快收敛、不禁用工具或暂停外部查询。引擎硬上限 `reverse_image=2`、`web_search+web_fetch=6` 不可由面板或 approve 追加；`geocode`、`satellite`、`road`、`terrain`、`streetview`、`landmarks` 等地理实测均不限次数，面板只显示用量与开关，不显示无效的每日次数输入框。
 - 「保存并立即生效」会把表单校验为数字后 `POST` 到同一路由；Host 端再次校验并原子替换 `data/quota-policy.json`，非法值返回 400 且不覆盖旧文件。保存只改本地预算策略，不改任何服务商的真实额度。
 - 页面同时显示：今日图片任务及上限、当前图片标题/编号、地理实测今日/本图已登记量（不限次数）、引擎检索今日登记量与本图硬上限、今日累计/本图已用时间，以及停用标记。「刷新」重新取状态，「恢复为已保存值」放弃未保存编辑。
-- 时间按**墙钟**从开案到封案累计（暂停聊天也算）；离开当前图请 `tuxun_ledger close`（或 `tuxun_quota finish_image`），否则计时继续。到点并开启闸门时，`tuxun_quota acquire` 返回 `per_image_time_exhausted` / `daily_time_exhausted` 并拒绝，不扣额度；关闭闸门则只在工具结果中提醒收束。时间预算不会中断已发出的请求或模型生成。
+- 时间按**墙钟**从开案到封案累计（暂停聊天也算）；离开当前图请 `tuxun_ledger close`（或 `tuxun_quota finish_image`），否则计时继续。0.26.0 起到点**只在工具结果中提醒尽快收敛**，`tuxun_quota acquire` 与 `tools/pre-execute` 均不拒绝、不扣禁用门槛、不中断已发出的请求或模型生成；旧 `enforceTimeBudget` 字段保留兼容但不再生效。
 - 面板由 `client.js` 通过 DSH 的 `sidebar.panellist` 与 `main` 槽位注册，`config-route.js` 由 Host 通过 `webServer.register` 注册同源路由，鉴权沿用 DSH 会话。如果重启后仍看不到入口，先刷新客户端，再检查插件管理里 `dsh-tuxun-knowledge` 的版本与 enabled 状态，并确认已完全退出再启动 DSH（包括托盘进程）。
 
 ### 不选模式也能秒查：`/tuxun`
@@ -119,8 +125,8 @@
 | `tuxun_kb_read` | 读文章；可用 slug、唯一标题片段或语雀链接；长文分段读；不可读文档会说明原因 | `ref` 必填；`offset` 已读字数，默认 0；`limit` 200–20000，默认 8000 |
 | `tuxun_kb_catalog` | 不带 `query` 看顶级目录；带 `query` 按标题/路径找条目；共 262 篇 DOC（另 43 目录分组、6 外链） | `query` 可选；`limit` 1–200，默认 60 |
 | `tuxun_ledger` | 证据账本：`open` / `add_hypothesis` / `add_evidence` / `update_evidence` / `update_hypothesis` / `add_next_check` / `add_measurement` / `add_counter_check` / `status` / `export` / `close`；`status` 显示证据硬度、计量与反证审计及封案闸门 | `action` 必填；`add_evidence` 必须带 `kind`（fact/document/inference/snippet/impression/absence）及可靠度/尺度/适用条件；`add_measurement` 需 `name/reference/measured/conclusion`；`add_counter_check` 需 `hypothesis/prediction/test/result`；`add_verification` 需 `hypothesis/dataKind(roads/satellite/terrain/streetview)/prediction/observed/result(supports/contradicts/inconclusive)`，记录最终地物核验；`coverage` 标候选覆盖先验；`close` 可用 `acknowledgeWeak=true` 确认低置信封案 |
-| `tuxun_quota` | 用量、时间与普通服务闸门：`status` 看用量/时间；`start_image` 新图片任务（结束上一张计时）；`acquire` 普通服务预占或地理服务用量登记（显式停用或开启闸门时时间到点会拒）；`approve` 仅可追加普通服务额度，引擎硬上限不可追加；`finish_image` 提前结束计时 | `action` 必填；`service`、`units`、`purpose`/`note` |
-| `tuxun_geocode` | 地名↔坐标/行政区；自动记录 1 次 `geocode` 用量，不扣次数门槛；显式停用/实际墙钟到点仍生效 | `action`: `search` 用 `query`/`count`/`language`；`reverse` 用 `latitude`/`longitude` |
+| `tuxun_quota` | 用量、时间与普通服务闸门：`status` 看用量/时间；`start_image` 新图片任务（结束上一张计时）；`acquire` 普通服务预占或地理服务用量登记（显式停用会拒；时间到点只附软提醒、不拒）；`approve` 仅可追加普通服务额度，引擎硬上限不可追加；`finish_image` 提前结束计时 | `action` 必填；`service`、`units`、`purpose`/`note` |
+| `tuxun_geocode` | 地名↔坐标/行政区；自动记录 1 次 `geocode` 用量，不扣次数门槛；显式停用仍生效，墙钟到点只提醒 | `action`: `search` 用 `query`/`count`/`language`；`reverse` 用 `latitude`/`longitude` |
 | `tuxun_roads` | Overpass 查询坐标周围 OSM 道路；输出路名、ref、等级、路面、限速、单行、桥隧、最近路段轴向与最近点相对中心方位；`observedAxes` 自动算轴对齐匹配分；自动记录 `road` 用量，不限设置次数 | `latitude`、`longitude` 必填；`radiusM` 20–2000 默认 300；`limit` 5–100 默认 35；`observedAxes` 如 `35,105`；`toleranceDeg` 2–45 默认 12 |
 | `tuxun_terrain` | 有 OpenTopography Key 且半径 ≤10000m 时优先 COP30（30m）Key 主源，失败回退 Open-Meteo 90m；输出高程矩阵、高差、极值位置、坡度坡向，并自动算八方位最大仰角/最高采样点；自动记录 `terrain_key` 或 `terrain` 用量，不限设置次数 | `latitude`、`longitude` 必填；`radiusM` 100–50000 默认 800；`steps` 1–7 默认 3；`eyeHeightM` 0–500 默认 0 |
 | `tuxun_satellite` | 有 TomTom Key 时优先 Orbis Satellite 单瓦片，未放行或失败自动回退 Esri World Imagery；存原图并自动生成 5 张细节裁片路径；自动记录 `satellite_key` 或 `satellite` 用量，不限设置次数；之后必须读图 | `latitude`、`longitude` 必填；`spanM` 100–5000 默认 700；`size` 256–2048 默认 1024 |
@@ -144,7 +150,7 @@
 
 配置文件：`data/quota-policy.json`。0.23.0 起不同规则按范围生效：
 
-- **图片任务与墙钟**：每天最多 **10 张图片任务**（时区 Asia/Shanghai）；单图默认 15 分钟、每日默认 180 分钟。到 80% 在工具结果中提醒；到点且 `enforceTimeBudget: true` 时，`tools/pre-execute` 在工具执行前拒绝该图/今日的新工具调用（不中断已发起的请求或模型生成），`tuxun_quota acquire` 也拒绝。关闭闸门只提醒，可在面板调整。每日 0 点自动重置。
+- **图片任务与墙钟**：每天最多 **10 张图片任务**（时区 Asia/Shanghai）；单图默认 15 分钟、每日默认 180 分钟。到 80% 在工具结果中提醒；**到点后只提醒尽快收敛，不禁用任何工具、不拒绝 `tuxun_quota acquire`、不要求到点草率交卷**（0.26.0 起 `enforceTimeBudget` 保留兼容但恒不生效）。可在面板调整时间预算与提醒阈值。每日 0 点自动重置。
 - **引擎检索硬上限**：`reverse_image` 每图 **2 次**；内置 `web_search` + `web_fetch` 共用 `web_search` 每图 **6 次**。`tools/pre-execute` 对搜/抓自动预占，`tuxun_reverse_image` 执行层自动预占；开案前搜/抓也会自动建立当前图片任务以防绕过。超过即 `search_limit_exhausted`，不随每日 `dailyLimit`、`perImageFraction` 或用户通用次数放大，也不允许 `approve` 追加。自动计量的搜/抓/反搜不占通用工具次数。
 - **通用工具调用上限**：`toolCallLimit` 默认 `0`（普通工具不限次），面板可填 `1–500` 的正整数。只有未豁免的普通工具才计数；达到自选上限后 `tools/pre-execute` 拒绝这些普通工具。知识库、账本/配额、图像工具、地理实测与本地编程工具不计次也不被这条拦；自定义补充提示词不能解除硬上限。
 - **地理实测豁免**：`tuxun_geocode`、`tuxun_roads`、`tuxun_terrain`、`tuxun_satellite`、`tuxun_streetview`、`tuxun_landmarks`、`tuxun_measure`、`tuxun_image_view`、`tuxun_enum`、`tuxun_visual_aid`、`tuxun_cue_atlas`、`tuxun_investigation_plan`、`tuxun_geo_cache` 及 `read_image`、`pwsh`/`bash`、读写编辑/搜索工具只记录用量，不因用户设置的每日额度、单图比例或通用次数被拦。`satellite`/`road`/`terrain`/`streetview`/`geocode` 用量仍显示在状态里；`other` 目前用于地标邻近检索。上游 Key/免 Key 失败回退由工具在本次请求中处理。
@@ -156,7 +162,7 @@
 2. 只有普通服务才先 `tuxun_quota action="acquire", service, units, purpose`；允许后发请求，失败不退额度，重试再次计量。
 3. 普通服务被拒 `approval_required`（超单图上限）或 `daily_limit_exhausted`（超日总额）时按原规则征得用户明确同意后 `approve`；`search_limit_exhausted`（引擎每图硬上限）及无限地理服务不适用追加。模型不得自行 approve。
 
-**边界说明**：引擎硬上限在插件 `tools/pre-execute`/`tuxun_reverse_image` 内执行，能拦住正常工具调用却不能阻止模型用 `pwsh` 自己写 HTTP 客户端绕过；提示词也明确禁止这种规避。地理无限服务仍遵循显式停用、墙钟与上游真实限流；本地配额记录是审计/用量信息，不是供应商计费的镜像。
+**边界说明**：引擎硬上限在插件 `tools/pre-execute`/`tuxun_reverse_image` 内执行，能拦住正常工具调用却不能阻止模型用 `pwsh` 自己写 HTTP 客户端绕过；提示词也明确禁止这种规避。地理无限服务仍遵循显式停用与上游真实限流；墙钟到点只提醒收敛，本地配额记录是审计/用量信息，不是供应商计费的镜像。
 
 ## 证据硬度审计（0.14.0）
 
@@ -187,11 +193,11 @@
 
 ## 预设里装了什么
 
-- **persona**：内嵌在 `cordis.patch.yml` 的中文图寻分析提示词，`complete: true`，不拼默认的通用/编程提示词；含知识库检索、模糊描述、证据账本、配额闸门规则。
+- **persona**：内嵌在 `cordis.patch.yml` 的中文图寻分析提示词，`complete: true`，不拼默认的通用/编程提示词；含知识库检索、模糊描述、证据账本、反错案与检索纪律、细节高强度推理、窄任务并行子智能体、配额与软时间提醒规则。
 - **persona 搜索决策树（0.3.0 新增）**：按检索强度行动；知识库弱/无命中或需最新事实时，直接使用现有 `web_search` / `web_fetch`（Bing、百度、站内 `site:`）外搜，不另造搜索工具、不反复刷本地库。
 - **tool-fs / tool-pwsh / tool-bash / tool-fs-search / tool-jobs（0.19.0）**：图寻模式恢复默认完整代码工具链——文件读写编辑、终端、文件搜索、后台任务；只把地理定位和证据规则作为任务重点，不禁止或削弱编程与脚本能力。
 - **tool-web**：联网搜索与网页抓取。
-- **tool-tuxun-knowledge**：本插件工具（知识库 3、账本、配额、地名/路网/地形/卫星/街景/本地读图 6、测量、地标、枚举、反图搜）；工具结果附带当前图片的时间预算提醒（`tuxun_ledger export` 除外），证据账本封案会结束当前图计时。0.23.0 起搜/抓/反搜自动计量，地理实测不限设置次数但记录用量。
+- **tool-tuxun-knowledge**：本插件工具（知识库 3、账本、线索图谱、配额、地名/路网/地形/卫星/街景/本地读图/测量/地标/枚举/反图搜/视觉几何/调查计划器/地理缓存）；工具结果附带当前图片的时间预算软提醒（`tuxun_ledger export` 除外），证据账本封案会结束当前图计时。0.23.0 起搜/抓/反搜自动计量，地理实测不限设置次数但记录用量。
 - **compaction-basic + command-compact**：长对话压缩。
 
 ## 数据来源与更新
@@ -265,7 +271,7 @@ src/config-route.js Host 端同源配置 GET/POST 路由（只在 uiOnly 根行�
 src/knowledge.js    5 种检索模式、质量评估、别名扩展、文章读取、目录浏览
 src/commands.js     `/tuxun` 斜杠命令（速查/读文/目录/状态）
 src/ledger.js       证据账本（本地文件）
-src/quota.js        配额与墙钟时间预算闸门（本地文件），含策略读取、校验、原子保存、时间快照
+src/quota.js        配额与墙钟时间预算软提醒（本地文件），含策略读取、校验、原子保存、时间快照
 src/storage.js      状态路径、原子写入、按文件串行
 src/geodata.js      外部地理数据工具（自动登记用量、下载图到临时目录、解析排版）
 src/reverse-image.js 百度识图反图搜（无头浏览器取 ACS 令牌、上传、解析 cardData/pcsimi）
@@ -289,7 +295,7 @@ docs/               前期研究方案与设计文档
 ## 已知边界
 
 - 证据账本只做结构化记录和计数展示，不自动计算概率、不替模型做最终定位；结果质量取决于证据是否诚实、完整。
-- **边界**：0.23.0 的引擎硬上限在 `tools/pre-execute`（`web_search`/`web_fetch`）和 `tuxun_reverse_image` 执行层自动预占，不能靠漏调 `tuxun_quota acquire` 绕过；但如果模型用终端自己写 HTTP 请求，插件拦不住，提示词明确禁止这种规避。地理实测不限设置次数，仍受显式停用、墙钟到点及真实上游 API 的限流/额度/覆盖约束。本地每日 500 是记账假设，不是任何免费 API 的官方额度或 SLA；失败、超时、覆盖缺口要如实报告。时间按墙钟计，只在工具/闸门调用时检查，不中断已发请求或模型生成，也不代表供应商账单。
+- **边界**：0.23.0 的引擎硬上限在 `tools/pre-execute`（`web_search`/`web_fetch`）和 `tuxun_reverse_image` 执行层自动预占，不能靠漏调 `tuxun_quota acquire` 绕过；但如果模型用终端自己写 HTTP 请求，插件拦不住，提示词明确禁止这种规避。地理实测不限设置次数，仍受显式停用及真实上游 API 的限流/额度/覆盖约束；墙钟到点只提醒收敛。本地每日 500 是记账假设，不是任何免费 API 的官方额度或 SLA；失败、超时、覆盖缺口要如实报告。时间按墙钟计，只在工具/闸门调用时检查，不中断已发请求或模型生成，也不代表供应商账单。
 - 0.6.0 已接入五个免 Key 取数工具；0.10.0 已接百度识图反向图搜（依赖本机 Chrome/Edge 取令牌，不是官方开放 API，百度页面结构/风控可能变化）；0.13.0 新增事实可读性门槛（`clear` 才能锁定，`partial` 仅线索，`guess` 须改 `impression`）；0.14.0 新增计量锚点与反证检验审计（缺 survived/计量仅提醒，refuted 仍 supported 阻断）。Mapillary（需要免费 token）或付费商业 API 仍未接入。卫星/街景保存到系统临时目录（默认 `os.tmpdir()/dsh-tuxun-artifacts`，可用 `DSH_TUXUN_ARTIFACT_DIR` 覆盖）；是否长期保留和再分发请核对各数据源条款。工具层自动登记与硬上限计量已由离线自检覆盖，但新版本需重启 DSH 后才进入运行中的会话。
 - `total` 是候选篇数（命中查询任一词即计入），不是精确相关度；模糊别名只覆盖预置同义说法，没命中的长句可拆成短词。检索强度是按命中位置与词项权重算的启发式标签，不是模型置信度。
 - `regex` 只做本地正则扫描（上限 160 字符、逐篇最多计数 50 次），复杂正则可能较慢；`phrase` 是规范化后的连续子串，不跨标点/换行。`all` 对无空格长句较严格，建议用空格分隔关键词。

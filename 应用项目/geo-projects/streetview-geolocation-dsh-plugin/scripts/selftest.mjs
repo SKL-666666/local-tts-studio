@@ -30,7 +30,7 @@ const fixturePolicy = {
   perImageTimeMinutes: 15,
   dailyTimeMinutes: 180,
   timeWarnPercent: 80,
-  enforceTimeBudget: true,
+  enforceTimeBudget: false,
   toolCallLimit: 0,
   customPrompt: '',
   services: Object.fromEntries(Object.entries(sourcePolicy.services).map(([name, service]) => [
@@ -52,7 +52,7 @@ try {
     patch,
     /1\. 分析图片[\s\S]*?2\. 引擎搜索（仅短程定向查证[\s\S]*?3\. 调用知识库[\s\S]*?4\. 查询地理数据[\s\S]*?5\. 确定位置/,
   )
-  assert.match(patch, /0\.22\.0–0\.23\.0 反错案与检索边界优先准则[\s\S]*?可以未收口，不可以假收口/)
+  assert.match(patch, /0\.22\.0–0\.26\.0 反错案、检索纪律与收敛优先准则[\s\S]*?可以未收口，不可以假收口/)
   assert.match(patch, /外部答案污染[\s\S]*?事后验证不等于独立发现[\s\S]*?作者或博主所在地不等于拍摄地/)
   assert.match(patch, /用户提示是待验证主张，不是事实也不是敌意[\s\S]*?如果用户没暗示这个地名/)
   assert.match(patch, /地理实测不限，工具活动不等于推理进展/)
@@ -704,7 +704,7 @@ try {
   assert.equal(validatePolicyDocument(originalPolicy).perImageTimeMinutes, 15)
   assert.equal(validatePolicyDocument(originalPolicy).dailyTimeMinutes, 180)
   assert.equal(validatePolicyDocument(originalPolicy).timeWarnPercent, 80)
-  assert.equal(validatePolicyDocument(originalPolicy).enforceTimeBudget, true)
+  assert.equal(validatePolicyDocument(originalPolicy).enforceTimeBudget, false)
   assert.equal(validatePolicyDocument(originalPolicy).services.satellite.enabled, true)
   assert.throws(() => validatePolicyDocument({ ...originalPolicy, dailyImageLimit: 0 }), QuotaError)
   assert.throws(() => validatePolicyDocument({ ...originalPolicy, timezone: 'Not/A_Zone' }), /IANA 时区/)
@@ -766,7 +766,7 @@ try {
   disposeConfigRoute()
   delete process.env.DSH_TUXUN_POLICY_FILE
 
-  // ---- 时间预算 / 到点闸门 / 服务停用 / finish_image（隔离策略与状态文件） ----
+  // ---- 时间预算（0.26.0 起仅提醒收敛，不禁用工具）/ 服务停用 / finish_image（隔离策略与状态文件） ----
   const timeState = path.join(tempState, 'time-state')
   const timePolicyFile = path.join(tempState, 'time-policy.json')
   await writeFile(timePolicyFile, JSON.stringify({
@@ -777,7 +777,7 @@ try {
   const tq = registered.get('tuxun_quota')
   const timeStarted = await tq.execute({ action: 'start_image', title: '时间预算自检' })
   assert.match(timeStarted, /今日图片任务已登记：img-\d+-1《时间预算自检》（1\/10）/)
-  assert.match(timeStarted, /时间预算：本图已用 0\.0\/1 分钟/)
+  assert.match(timeStarted, /时间预算（软提醒，到点不禁用工具）：本图已用 0\.0\/1 分钟/)
   const timeQuotaFile = path.join(timeState, 'quota.json')
   let timeQuotaDisk = JSON.parse(await readFile(timeQuotaFile, 'utf8'))
   timeQuotaDisk.images[0].startedAt = new Date(Date.now() - 50_000).toISOString()
@@ -790,23 +790,24 @@ try {
   assert.equal(timeQuotaDisk.usage.road, 1)
   timeQuotaDisk.images[0].startedAt = new Date(Date.now() - 61_000).toISOString()
   await writeFile(timeQuotaFile, JSON.stringify(timeQuotaDisk, null, 2))
-  const timeDenied = await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '到点后拒绝' })
-  assert.match(timeDenied, /配额闸门暂停（时间预算到点）/)
-  assert.match(timeDenied, /尚未扣额度、也未发请求/)
-  assert.match(timeDenied, /【本图时间预算到点】/)
+  const timeAllowed = await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '到点后仅提醒、不拒绝' })
+  assert.match(timeAllowed, /配额允许/)
+  assert.match(timeAllowed, /【本图时间预算到点·仅提醒】/)
+  assert.match(timeAllowed, /所有工具仍可用，但请尽快收敛/)
   timeQuotaDisk = JSON.parse(await readFile(timeQuotaFile, 'utf8'))
-  assert.equal(timeQuotaDisk.usage.road, 1, '时间到点被拒不扣额度')
+  assert.equal(timeQuotaDisk.usage.road, 2, '时间到点不禁用工具，正常登记用量')
   const searchWithBudget = await registered.get('tuxun_kb_search').execute({ query: '日本 电线杆', limit: 1 })
-  assert.match(searchWithBudget, /时间预算：本图已用/)
-  assert.match(searchWithBudget, /【本图时间预算到点】/)
+  assert.match(searchWithBudget, /时间预算（软提醒，到点不禁用工具）：本图已用/)
+  assert.match(searchWithBudget, /【本图时间预算到点·仅提醒】/)
   const beforeDaily = await readPolicyDocument()
   await savePolicyDocument({ ...beforeDaily, perImageTimeMinutes: 3, dailyTimeMinutes: 1 })
-  const dailyTimeDenied = await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '每日到点拒绝' })
-  assert.match(dailyTimeDenied, /配额闸门暂停（今日时间预算到点）/)
-  assert.match(dailyTimeDenied, /今日累计已用 1\.0\/1 分钟/)
+  const dailyTimeAllowed = await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '每日到点仅提醒' })
+  assert.match(dailyTimeAllowed, /配额允许/)
+  assert.match(dailyTimeAllowed, /【今日时间预算到点·仅提醒】/)
+  assert.match(dailyTimeAllowed, /今日累计 1\.0\/1 分钟/)
   const beforeRelax = await readPolicyDocument()
-  await savePolicyDocument({ ...beforeRelax, enforceTimeBudget: false })
-  assert.match(await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '关闭闸门仅提醒' }), /配额允许/)
+  await savePolicyDocument({ ...beforeRelax, enforceTimeBudget: true })
+  assert.match(await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '旧字段 true 也仅提醒' }), /配额允许/)
   const beforeDisable = await readPolicyDocument()
   await savePolicyDocument({
     ...beforeDisable,
@@ -814,9 +815,9 @@ try {
   })
   const disabledOut = await tq.execute({ action: 'acquire', service: 'road', units: 1, purpose: '停用服务不扣' })
   assert.match(disabledOut, /已停用；未扣额度、未发请求/)
-  assert.match(disabledOut, /【今日时间预算到点·仅提醒】/)
+  assert.match(disabledOut, /时间预算（软提醒，到点不禁用工具）/)
   let timeAfter = await getQuotaStatus()
-  assert.equal(timeAfter.services.road.usedToday, 2)
+  assert.equal(timeAfter.services.road.usedToday, 4)
   assert.equal(timeAfter.timeBudget.enforce, false)
   assert.equal(timeAfter.services.road.enabled, false)
   assert.match(await tq.execute({ action: 'finish_image' }), /本图计时已结束/)
@@ -851,7 +852,7 @@ try {
     panelChecks: { saved: 12, routeGet: got.status, routePost: posted.status, routeRefused: refused.status },
     timeChecks: {
       defaultPerImageMinutes: 15, defaultDailyMinutes: 180, warnPercent: 80,
-      perImageGateSeconds: 60, dailyGateSeconds: 60, usageAfterDenied: 1, usageAfterRelax: 2,
+      perImageRemindsOnly: true, dailyRemindsOnly: true, usageAfterReminder: 2, usageAfterRelax: 3,
       serviceDisabledRefused: true, finishClearsActive: true,
     },
   }))

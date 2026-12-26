@@ -109,7 +109,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
   toolCallLimit: String(policy?.toolCallLimit ?? 0),
         dailyTimeMinutes: String(policy?.dailyTimeMinutes ?? 180),
         timeWarnPercent: String(policy?.timeWarnPercent ?? 80),
-        enforceTimeBudget: policy?.enforceTimeBudget !== false,
+        enforceTimeBudget: false, // 0.26.0：时间预算只提醒收敛，不禁用工具
         note: String(policy?.note ?? ''),
         customPrompt: String(policy?.customPrompt ?? ''),
         services,
@@ -134,7 +134,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
         toolCallLimit: Number(draft.toolCallLimit),
         dailyTimeMinutes: Number(draft.dailyTimeMinutes),
         timeWarnPercent: Number(draft.timeWarnPercent),
-        enforceTimeBudget: Boolean(draft.enforceTimeBudget),
+        enforceTimeBudget: false,
         note: String(draft.note ?? ''),
         customPrompt: String(draft.customPrompt ?? ''),
         services,
@@ -268,7 +268,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
             h('div', { className: 'txp-stat-note' },
               '本图 ' + (tb.active ? minutesText(tb.perImageUsedSeconds) + ' / ' + tb.perImageMinutes + ' 分钟' : '未计时') +
               (tb.active ? ' · 可选普通工具 ' + (tb.toolCallsUsed ?? 0) + ' / ' + (tb.toolCallLimit ? tb.toolCallLimit : '不限') + ' 次' : '') +
-              ' · 提醒 ' + tb.warnPercent + '% · ' + (tb.enforce ? '到点暂停外部查询' : '仅提醒'),
+              ' · 提醒 ' + tb.warnPercent + '% · 到点仅提醒收敛，不禁用工具',
             ),
           ) : null,
         ),
@@ -396,7 +396,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
           toolCallLimit: String(preset.values.toolCallLimit),
           dailyTimeMinutes: String(preset.values.dailyTimeMinutes),
           timeWarnPercent: '80',
-          enforceTimeBudget: true,
+          enforceTimeBudget: false,
         }))
         setError('')
         setNotice('已套用「' + preset.name + '」模式；点击下方「保存并立即生效」后生效。')
@@ -459,7 +459,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
                     )),
                   ),
                   h('p', { className: 'txp-note', style: { marginTop: '10px' } },
-                    '模式同时设置每题时长、工具调用上限、每日时间预算和到点停止；不改每日图片数、服务额度或 Key。',
+                    '模式同时设置每题时长、工具调用上限、每日时间预算和提醒阈值；时间到点只提醒收敛、不禁用工具；不改每日图片数、服务额度或 Key。',
                   ),
                 ),
                 h(
@@ -467,14 +467,14 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
                   { className: 'txp-card' },
                   h('div', { className: 'txp-card-head' },
                     h('h2', { className: 'txp-card-title' }, '每题限制'),
-        h('span', { className: 'txp-muted' }, '时间预算到点可暂停；工具次数填 0 表示不限次，不因固定次数提前收工'),
+        h('span', { className: 'txp-muted' }, '时间预算到点只提醒尽快收敛、不禁用工具；工具次数填 0 表示不限次，不因固定次数提前收工'),
                   ),
                   h(
                     'div',
                     { className: 'txp-grid' },
                     h(NumField, {
                       label: '每题时长上限（分钟）', value: draft.perImageTimeMinutes, min: 1, max: 240, step: 1,
-                      onChange: setField('perImageTimeMinutes'), hint: '开案到封案的墙钟时间；到点后停止新的工具调用，提醒模型用现有证据作答。',
+                      onChange: setField('perImageTimeMinutes'), hint: '开案到封案的墙钟时间；到点后只提醒尽快收敛，不禁用工具，也不应低质量交卷。',
                     }),
                     h(NumField, {
         label: '每题工具调用提醒上限（次，0=不限）', value: draft.toolCallLimit, min: 0, max: 500, step: 1,
@@ -654,16 +654,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
                       'div',
                       { className: 'txp-field' },
                       h('span', null, '时间预算到点后'),
-                      h(
-                        'label',
-                        { className: 'txp-check' },
-                        h('input', {
-                          type: 'checkbox', checked: draft.enforceTimeBudget !== false,
-                          onChange: (e) => setField('enforceTimeBudget')(e.target.checked),
-                        }),
-                        h('span', null, '暂停该图新的外部查询（推荐）'),
-                      ),
-                      h('span', { className: 'txp-muted' }, '开启：到点后 acquire 会被拒绝，不扣额度；关闭：只提醒模型收束'),
+                      h('span', { className: 'txp-muted' }, '仅提醒模型尽快收敛，不禁用工具、不拒绝 acquire；无需严格限时，也不要到点草率交卷。'),
                     ),
                     h(
                       'label',
@@ -781,7 +772,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
                   h('button', { type: 'button', className: 'txp-btn', onClick: reset, disabled: saving || loading }, '恢复为已保存值'),
                 ),
                 h('p', { className: 'txp-note', style: { marginTop: '10px' } },
-                  '地理实测由工具自动登记、不限次数；以图搜图最多 2 次、联网搜索/抓取合计最多 6 次（每图，由工具层计量）。时间预算按开案到封案的墙钟累计，离开请封案；上游真实限流与计费仍以服务商为准。保存前会校验参数，非法值会被拒绝且不会覆盖旧文件。',
+                  '地理实测由工具自动登记、不限次数；以图搜图最多 2 次、联网搜索/抓取合计最多 6 次（每图，由工具层计量）。时间预算按开案到封案的墙钟累计，到点只提醒尽快收敛、不禁用工具；离开请封案；上游真实限流与计费仍以服务商为准。保存前会校验参数，非法值会被拒绝且不会覆盖旧文件。',
                 ),
               )
             : h('div', { className: 'txp-card' }, h('span', { className: 'txp-muted' }, loading ? '正在读取参数…' : '没有可编辑的参数')),
