@@ -1,8 +1,8 @@
 /**
- * 「图寻地点图」只读数据接口。供 DSH 左侧地图页和右侧地图 Tab 轮询。
- * 只返回当前/最近案件的候选、坐标、把握度与证据票数；不返回 API Key，不接受写入。
+ * 「图寻地点图」数据接口。GET 只读；POST 仅允许人工在地图上拖动已登记候选点，
+ * 不能新建候选、改结论或接触 API Key。写入沿用 Host WebServer 自身鉴权。
  */
-import { getLedger } from './ledger.js'
+import { LedgerError, getLedger, moveHypothesis } from './ledger.js'
 
 export const MAP_PATH = '/plugins/dsh-tuxun-knowledge/map'
 
@@ -46,13 +46,33 @@ export async function getMapSnapshot() {
   }
 }
 
+async function readJsonBody(req) {
+  // 人工拖动坐标只需很小的 JSON；限制大小，避免把地图路由变成大文件入口。
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of req) {
+    bytes += chunk.length
+    if (bytes > 16 * 1024) throw Object.assign(new Error('请求体过大'), { statusCode: 413 })
+    chunks.push(chunk)
+  }
+  if (!chunks.length) return {}
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { throw Object.assign(new Error('请求体不是有效 JSON'), { statusCode: 400 }) }
+}
+
 async function handleMapRequest(req, res) {
-  if (req.method !== 'GET') {
-    res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', allow: 'GET' })
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    res.writeHead(405, { 'content-type': 'application/json; charset=utf-8', allow: 'GET, POST' })
     res.end(JSON.stringify({ ok: false, error: 'method not allowed' }))
     return
   }
   try {
+    if (req.method === 'POST') {
+      const type = String(req.headers?.['content-type'] ?? '').toLowerCase()
+      if (!type.includes('application/json')) throw Object.assign(new Error('POST 需要 application/json'), { statusCode: 415 })
+      const payload = await readJsonBody(req)
+      if (payload?.action !== 'move_hypothesis') throw Object.assign(new Error('仅支持 action=move_hypothesis'), { statusCode: 400 })
+      await moveHypothesis({ caseId: payload.caseId, hypothesisId: payload.hypothesisId, lat: payload.lat, lon: payload.lon })
+    }
     const body = Buffer.from(JSON.stringify(await getMapSnapshot()), 'utf8')
     res.writeHead(200, {
       'content-type': 'application/json; charset=utf-8',
@@ -62,7 +82,8 @@ async function handleMapRequest(req, res) {
     res.end(body)
   } catch (err) {
     const body = Buffer.from(JSON.stringify({ ok: false, error: err?.message ?? String(err) }), 'utf8')
-    res.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'content-length': body.length, 'cache-control': 'no-store' })
+    const status = err?.statusCode ?? (err instanceof LedgerError ? 400 : 500)
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': body.length, 'cache-control': 'no-store' })
     res.end(body)
   }
 }

@@ -20,7 +20,7 @@ process.env.DSH_TUXUN_POLICY_FILE = path.join(temp, 'quota-policy.json')
 const original = JSON.parse(await readFile(path.join(root, 'data', 'quota-policy.json'), 'utf8'))
 
 try {
-  assert.equal(tools.length, 15, '应保留 14 个原有工具并新增 tuxun_enum')
+  assert.equal(tools.length, 19, '应保留 15 个既有工具并新增地理缓存、调查计划器、视觉辅助、线索图谱')
 
   // 1) 新字段校验与默认值
   const { toolCallLimit: _ignoredLimit, customPrompt: _ignoredPrompt, ...oldPolicy } = original

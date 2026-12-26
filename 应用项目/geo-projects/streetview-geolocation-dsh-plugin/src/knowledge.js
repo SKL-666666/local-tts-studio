@@ -5,17 +5,15 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  normalizeText, createQueryPlan, extractRequirements, buildKnowledgeIndex,
+  scoreKnowledgeIndex, SEARCH_ENGINE,
+} from './knowledge-search.js'
+
+export { normalizeText }
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const DATA_DIR = path.resolve(HERE, '..', 'data')
-
-// 只过滤没有检索价值的疑问/停用词；其余词语由关键词与模糊扩展自行决定。
-const STOP_BIGRAMS = new Set([
-  '什么', '哪些', '怎么', '怎样', '如何', '可以', '是否', '有没', '没有', '这个', '那个',
-  '一个', '一些', '哪里', '在哪', '为什', '为什么', '请问', '告诉', '一下', '我们', '你们',
-  '他们', '以及', '或者', '关于', '对于', '如果', '的话', '是不', '不是', '还是', '就是',
-  '这种', '那种', '看起来', '起来', '可能', '应该', '大概', '左边', '右边', '上面', '下面',
-])
 
 const AVAILABILITY_FALLBACK = {
   forbidden: '语雀限制匿名读取（HTTP 403）',
@@ -36,10 +34,6 @@ export const SEARCH_MODE_LABELS = {
 }
 
 let cached
-
-export function normalizeText(value) {
-  return String(value ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
-}
 
 function walkCatalog(nodes, ancestors, flat) {
   for (const node of nodes ?? []) {
@@ -140,89 +134,15 @@ export async function openKnowledge() {
       }
       for (const doc of docs) {
         doc.titleLower = normalizeText(doc.title)
+        doc.slugLower = normalizeText(doc.slug.replace(/[-_]+/g, ' '))
         doc.pathLower = normalizeText(doc.sectionPath.join(' '))
         doc.contentLower = normalizeText(doc.content)
       }
       const bySlug = new Map(docs.map(d => [d.slug.toLowerCase(), d]))
-      return { knowledge, catalog, docs, bySlug, flat, aliases, availabilityInfo }
+      return { knowledge, catalog, docs, bySlug, flat, aliases, availabilityInfo, index: null }
     })()
   }
   return cached
-}
-
-function includesTrigger(text, trigger) {
-  const t = normalizeText(trigger)
-  if (!t) return false
-  if (/^[a-z0-9][a-z0-9 ._-]*$/.test(t)) {
-    const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`).test(text)
-  }
-  return text.includes(t)
-}
-
-function activeAliases(text, aliasGroups) {
-  return (aliasGroups ?? []).filter(g => (g.triggers ?? []).some(trigger => includesTrigger(text, trigger)))
-}
-
-/** all 模式的要求：每个原始词块都必须在文档某处命中；模糊线索可用同组扩展词的任意一个满足。 */
-function extractRequirements(query, aliasGroups) {
-  const text = normalizeText(query)
-  const requirements = []
-  const re = /[a-z0-9][a-z0-9._-]*|[\u3400-\u9fff]+/g
-  let match
-  while ((match = re.exec(text)) !== null) {
-    const token = match[0]
-    if (STOP_BIGRAMS.has(token) || [...token].length < 2) continue
-    const alternatives = new Set([token])
-    for (const group of activeAliases(token, aliasGroups)) {
-      for (const term of group.expand ?? []) {
-        const normalized = normalizeText(term)
-        if (normalized) alternatives.add(normalized)
-      }
-    }
-    requirements.push([...alternatives])
-  }
-  return requirements
-}
-
-/**
- * 从自然语言查询里提检索词：
- * - 英文/数字词整体匹配；
- * - 中文整词 + 二元组；
- * - 命中词表中的描述性线索时，扩展到同义/近义检索词（例如“棱状”→“凹槽/条纹/棱柱”）。
- */
-export function extractTerms(query, aliasGroups = []) {
-  const text = normalizeText(query)
-  const weights = new Map()
-  const add = (term, weight) => {
-    const normalized = normalizeText(term)
-    if (!normalized || [...normalized].length < 2) return
-    weights.set(normalized, Math.max(weights.get(normalized) ?? 0, weight))
-  }
-  const re = /[a-z0-9][a-z0-9._-]*|[\u3400-\u9fff]+/g
-  let match
-  let matched = false
-  while ((match = re.exec(text)) !== null) {
-    matched = true
-    const token = match[0]
-    if (/^[a-z0-9]/.test(token)) {
-      add(token, 2)
-      continue
-    }
-    if (!STOP_BIGRAMS.has(token)) add(token, token.length <= 10 ? 3 : 1.2)
-    if (token.length >= 2) {
-      const bgWeight = token.length <= 8 ? 0.45 : 0.25
-      for (let i = 0; i < token.length - 1; i++) {
-        const bg = token.slice(i, i + 2)
-        if (!STOP_BIGRAMS.has(bg)) add(bg, bgWeight)
-      }
-    }
-  }
-  if (!matched) return []
-  for (const group of activeAliases(text, aliasGroups)) {
-    for (const term of group.expand ?? []) add(term, 1.65)
-  }
-  return [...weights].map(([term, weight]) => ({ term, weight })).sort((a, b) => b.weight - a.weight)
 }
 
 function countOccurrences(haystack, needle, cap = 100) {
@@ -284,14 +204,17 @@ function judgeQuality(top, mode, error) {
   const titleHits = top.titleHits ?? 0
   const contentHits = top.contentHits ?? 0
   const score = top.score ?? 0
-  const coreTitleHits = top.coreTitleHits ?? 0
   const maxTermWeight = top.maxTermWeight ?? 0
-  const coreTermsMatched = top.coreTermsMatched ?? 0
   if (mode === 'title') {
-    if (maxTermWeight < 1) return { level: 'weak', label: '弱', reason: '只有低权重的字词碎片命中标题/目录，不能确认主题。' }
-    return titleHits > 0
-      ? { level: 'strong', label: '强', reason: '标题或目录直接命中。' }
-      : { level: 'weak', label: '弱', reason: '标题/目录没有明确命中。' }
+    const maxMatchedWeight = top.maxMatchedWeight ?? 0
+    const titleMatched = top.titleMatched ?? []
+    if (maxTermWeight > 0 && !titleMatched.length) {
+      return { level: 'weak', label: '弱', reason: '标题/标识只有低权重碎片，没有命中完整关键词或别名概念。' }
+    }
+    if (maxMatchedWeight < 1 || !titleMatched.length) {
+      return { level: 'weak', label: '弱', reason: '标题/标识没有命中完整关键词或别名概念。' }
+    }
+    return { level: 'strong', label: '强', reason: '标题、路径标识或目录直接命中完整关键词/别名概念。' }
   }
   if (mode === 'phrase') {
     if (titleHits > 0) return { level: 'strong', label: '强', reason: '精确整句出现在标题中。' }
@@ -303,15 +226,21 @@ function judgeQuality(top, mode, error) {
     if (contentHits >= 2) return { level: 'medium', label: '中', reason: '正则在正文中多次命中。' }
     return { level: 'weak', label: '弱', reason: '正则只在正文命中一次。' }
   }
-  // smart / all：只有二元组等低权重碎片命中时，再高的重复次数也最多算弱线索。
-  if (maxTermWeight < 1) {
-    return { level: 'weak', label: '弱', reason: '只有低权重的字词碎片命中，缺少完整关键词；很可能是泛泛相关。' }
+  // smart / all：BM25F 词项分只负责排序；质量等级看是否命中完整概念（原词或别名），
+  // 不把“同一个普通二元组重复很多次”误当成多个证据。
+  if (maxTermWeight > 0 && !top.matchedGroups?.length) {
+    return { level: 'weak', label: '弱', reason: '只有分散的字词碎片命中，没有命中完整关键词或别名概念。' }
   }
-  if ((coreTitleHits > 0 && score >= 8) || (coreTermsMatched >= 2 && score >= 14)) {
-    return { level: 'strong', label: '强', reason: '核心关键词命中标题，或多个核心词共同命中，加权相关度较高。' }
+  const matchedWeight = top.matchedCoreWeight ?? 0
+  const matchedGroups = top.matchedGroups ?? []
+  const maxMatchedWeight = top.maxMatchedWeight ?? 0
+  const titleConfirmed = (top.titleMatched?.length ?? 0) > 0
+  if ((titleConfirmed && maxMatchedWeight >= 2) || matchedWeight >= 2.7) {
+    const evidence = titleConfirmed ? '标题/路径标识直接命中' : '多个核心概念/别名共同命中'
+    return { level: 'strong', label: '强', reason: `${evidence}；BM25F 词项、短语与字段覆盖加权后排在首位。` }
   }
-  if (score >= 4 || (coreTitleHits > 0 && score >= 4)) {
-    return { level: 'medium', label: '中', reason: '有若干相关命中，但标题/词项覆盖不算充分。' }
+  if (matchedGroups.length > 0 && maxMatchedWeight >= 1) {
+    return { level: 'medium', label: '中', reason: '命中了一个完整别名概念，但核心原词覆盖或标题确认不足。' }
   }
   return { level: 'weak', label: '弱', reason: '只有低权重或零散的词项命中。' }
 }
@@ -329,28 +258,40 @@ function makeFallback(query, quality) {
 }
 
 function finalizeSearch({ q, mode, docs, scored, limit, expanded = [], terms = null, error = null }) {
-  scored.sort((a, b) => b.score - a.score || b.titleHits - a.titleHits || a.doc.title.localeCompare(b.doc.title))
+  scored.sort((a, b) =>
+    b.score - a.score || b.titleHits - a.titleHits ||
+    (b.tokenCoverage ?? 0) - (a.tokenCoverage ?? 0) || a.doc.title.localeCompare(b.doc.title))
   const max = Math.max(1, Math.min(10, Math.trunc(Number(limit)) || 5))
   const top = scored[0]
   const quality = judgeQuality(top, mode, error)
   const result = {
     query: q,
     mode,
+    engine: ['phrase', 'regex'].includes(mode) ? mode : SEARCH_ENGINE,
     total: scored.length,
     readableDocs: docs.filter(d => d.available).length,
     expanded,
     quality,
     fallback: makeFallback(q, quality),
-    hits: scored.slice(0, max).map(({ doc, score, titleHits, contentHits, snippet }) => ({
-      slug: doc.slug,
-      title: doc.title,
-      url: doc.url,
-      path: doc.sectionPath,
-      score: Math.round(score * 10) / 10,
-      titleHits,
-      contentHits,
-      snippet: snippet ?? makeSnippet(doc, terms),
-    })),
+    hits: scored.slice(0, max).map(hit => {
+      const { doc, score, titleHits, contentHits, snippet } = hit
+      return {
+        slug: doc.slug,
+        title: doc.title,
+        url: doc.url,
+        path: doc.sectionPath,
+        score: Math.round(score * 100) / 100,
+        titleHits,
+        contentHits,
+        snippet: snippet ?? makeSnippet(doc, terms),
+        matchedGroups: hit.matchedGroups ?? [],
+        titleMatched: hit.titleMatched ?? [],
+        contentMatched: hit.contentMatched ?? [],
+        phraseHits: hit.phraseHits ?? [],
+        explain: hit.explain ?? [],
+        coverage: Math.round((hit.tokenCoverage ?? 0) * 1000) / 1000,
+      }
+    }),
   }
   if (error) result.error = error
   return result
@@ -381,10 +322,12 @@ export async function searchKnowledge(query, { limit = 5, mode = 'smart' } = {})
     const quality = { level: 'none', label: '无命中', reason: '查询为空。' }
     return {
       query: q, mode: searchMode, total: 0, hits: [], expanded: [], readableDocs: 0,
+      engine: ['phrase', 'regex'].includes(searchMode) ? searchMode : SEARCH_ENGINE,
       quality, fallback: makeFallback(q, quality),
     }
   }
-  const { docs, aliases } = await openKnowledge()
+  const kb = await openKnowledge()
+  const { docs, aliases } = kb
 
   // 整句精确：不拆词、不别名扩展；去掉首尾引号，按规范化后的连续子串匹配。
   if (searchMode === 'phrase') {
@@ -441,55 +384,21 @@ export async function searchKnowledge(query, { limit = 5, mode = 'smart' } = {})
     return finalizeSearch({ q, mode: searchMode, docs, scored, limit })
   }
 
-  const terms = extractTerms(q, aliases)
-  const expanded = activeAliases(normalizeText(q), aliases).map(group => ({ name: group.name, terms: group.expand ?? [] }))
-  if (!terms.length) return finalizeSearch({ q, mode: searchMode, docs, scored: [], limit, expanded })
+  const plan = createQueryPlan(q, aliases)
+  const expanded = plan.expanded
+  if (!plan.tokens.length) return finalizeSearch({ q, mode: searchMode, docs, scored: [], limit, expanded })
+  if (!kb.index) kb.index = buildKnowledgeIndex(docs)
   const requirements = searchMode === 'all' ? extractRequirements(q, aliases) : null
-  const scored = []
-  for (const doc of docs) {
-    if (!doc.available) continue
-    if (requirements && !requirements.every(group =>
-      group.some(alt => doc.titleLower.includes(alt) || doc.pathLower.includes(alt) || doc.contentLower.includes(alt)))) {
-      continue
-    }
-    let score = 0
-    let titleHits = 0
-    let contentHits = 0
-    let coreTitleHits = 0
-    let coreTermsMatched = 0
-    let maxTermWeight = 0
-    for (const { term, weight } of terms) {
-      const tc = countOccurrences(doc.titleLower, term, 4)
-      let matched = tc > 0
-      if (tc) {
-        titleHits += tc
-        score += weight * ((searchMode === 'title' ? 12 : 9) + Math.min(tc - 1, 2) * 2)
-      }
-      const pc = countOccurrences(doc.pathLower, term, 2)
-      if (pc) {
-        matched = true
-        score += weight * pc * (searchMode === 'title' ? 3 : 2.2)
-      }
-      if (searchMode !== 'title') {
-        const bc = countOccurrences(doc.contentLower, term, 40)
-        if (bc) {
-          matched = true
-          contentHits += bc
-          score += weight * Math.min(bc, 12) * 0.62
-        }
-      }
-      if (matched) {
-        maxTermWeight = Math.max(maxTermWeight, weight)
-        if (weight >= 1) {
-          coreTermsMatched++
-          if (tc) coreTitleHits += tc
-        }
-      }
-    }
-    if (score <= 0) continue
-    scored.push({ doc, score, titleHits, contentHits, coreTitleHits, maxTermWeight, coreTermsMatched })
+  let scored = scoreKnowledgeIndex(kb.index, plan, { mode: searchMode })
+  if (plan.requiredTokens?.length) {
+    scored = scored.filter(state => plan.requiredTokens.every(token => state.matchedTokens.has(token)))
   }
-  return finalizeSearch({ q, mode: searchMode, docs, scored, limit, expanded, terms })
+  if (requirements) {
+    scored = scored.filter(({ doc }) => requirements.every(group =>
+      group.some(alt => doc.titleLower.includes(alt) || doc.slugLower.includes(alt) ||
+        doc.pathLower.includes(alt) || doc.contentLower.includes(alt))))
+  }
+  return finalizeSearch({ q, mode: searchMode, docs, scored, limit, expanded, terms: plan.snippetTerms })
 }
 
 function compactKey(value) {

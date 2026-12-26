@@ -11,6 +11,7 @@ import path from 'node:path'
 import { acquireQuota, formatAcquireResult, QuotaError } from './quota.js'
 import { getProviderKeys, KeyStoreError } from './provider-keys.js'
 import { autoInspectImage, formatAutoViewNotice, inspectImageView } from './image-view.js'
+import { createGeoCache, geoCacheToolText, wrapFetchWithCache } from './geo-cache.js'
 
 export class GeoError extends Error {}
 
@@ -355,8 +356,11 @@ function schema(name, description, properties, required = []) {
  * 创建五个地理查询工具。fetchImpl / acquire / decorate / artifactDir 可注入，
  * 便于离线自检；正常运行使用 global fetch 与真实配额状态。
  */
-export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...args), acquire = acquireQuota, decorate = async text => text, artifactDir = null, readKeys = getProviderKeys } = {}) {
+export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...args), acquire = acquireQuota, decorate = async text => text, artifactDir = null, readKeys = getProviderKeys, geoCache = null } = {}) {
   if (artifactDir) process.env.DSH_TUXUN_ARTIFACT_DIR = artifactDir
+  const cache = geoCache === false ? null : (geoCache ?? createGeoCache({ fetchImpl }))
+  const cachedFetch = wrapFetchWithCache(fetchImpl, cache)
+  fetchImpl = cachedFetch
 
   const geocode = schema('tuxun_geocode', '把候选地名转为经纬度，或把经纬度反查为行政区。内部自动记录 1 次 geocode 用量，不受设置次数门槛约束，直接调用即可，不要手动 tuxun_quota acquire。action="search" 用 query 查地名（如 “Interlaken”“巴西 圣保罗”）；action="reverse" 用 latitude/longitude 查国家、一级行政区、城市、邮编。结果只是地理字典，地名同名很常见，需结合图片证据；不返回道路级导航。', {
     action: { type: 'string', description: 'search 查地名坐标 / reverse 坐标反查行政区', enum: ['search', 'reverse'] },
@@ -378,7 +382,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
         const language = String(args.language ?? 'zh').trim() || 'zh'
         if (!/^[a-zA-Z]{2,3}$/.test(language)) throw new GeoError('language 应为 zh、en 这类 2–3 位语言码')
         return await external({
-          service: 'geocode', purpose: `地名转坐标：${query.slice(0, 40)}`, decorate, acquire, fetchImpl,
+          service: 'geocode', purpose: `地名转坐标：${query.slice(0, 40)}`, decorate, acquire, fetchImpl: cachedFetch,
           fn: async () => {
             const url = new URL(NOMINATIM)
             url.searchParams.set('name', query)
@@ -402,7 +406,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
       }
       const { latitude, longitude } = coordinateArgs(args)
       return await external({
-        service: 'geocode', purpose: `坐标反查行政区：${round(latitude, 4)},${round(longitude, 4)}`, decorate, acquire, fetchImpl,
+        service: 'geocode', purpose: `坐标反查行政区：${round(latitude, 4)},${round(longitude, 4)}`, decorate, acquire, fetchImpl: cachedFetch,
         fn: async () => {
           const url = new URL(REVERSE_URL)
           url.searchParams.set('latitude', String(latitude))
@@ -448,7 +452,7 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
       throw err
     }
     return external({
-      service: 'road', purpose: `路网查询 ${round(p.latitude, 4)},${round(p.longitude, 4)} 半径${p.radiusM}m`, decorate, acquire, fetchImpl,
+      service: 'road', purpose: `路网查询 ${round(p.latitude, 4)},${round(p.longitude, 4)} 半径${p.radiusM}m`, decorate, acquire, fetchImpl: cachedFetch,
       fn: async () => {
         const ql = `[out:json][timeout:15];way(around:${p.radiusM},${p.latitude},${p.longitude})[highway];out tags geom ${p.limit};`
         const body = 'data=' + encodeURIComponent(ql)
@@ -886,7 +890,17 @@ export function createGeoTools({ fetchImpl = (...args) => globalThis.fetch(...ar
   }, ['path'])
   imageView.execute = async (args = {}) => decorate(await inspectImageView(args))
 
-  return [geocode, roads, terrain, satellite, streetview, imageView]
+  const geoCacheTool = schema('tuxun_geo_cache', '管理地理查询的本地缓存与离线包：stats 看条目/容量；list 列出最近条目；clear 清理（expiredOnly=true 只清过期）；export 把缓存写入 path 指定的离线包；import 从 path 导入离线包。正常查询仍是网络优先，成功后自动缓存，失败才回退旧缓存；设置环境变量 DSH_TUXUN_OFFLINE=1 后进入只读缓存模式。缓存不保存带 Key 的查询串，离线包内容仍按本机普通文件保管。', {
+    action: { type: 'string', description: 'stats / list / clear / export / import', enum: ['stats', 'list', 'clear', 'export', 'import'] },
+    path: { type: 'string', description: 'export：离线包输出文件路径；import：离线包输入文件路径' },
+    expiredOnly: { type: 'boolean', description: 'clear：仅清理超过 TTL 的条目' },
+    limit: { type: 'number', description: 'export：最多导出条数 1–2000，默认 500' },
+  }, ['action'])
+  geoCacheTool.execute = async (args = {}) => cache
+    ? geoCacheToolText(args, cache, decorate)
+    : decorate('无法执行：地理缓存在本实例中被禁用。')
+
+  return [geocode, roads, terrain, satellite, streetview, imageView, geoCacheTool]
 }
 
-export const GEO_TOOL_NAMES = ['tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview', 'tuxun_image_view']
+export const GEO_TOOL_NAMES = ['tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview', 'tuxun_image_view', 'tuxun_geo_cache']

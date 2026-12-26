@@ -48,7 +48,8 @@ export const UNLIMITED_GEO_SERVICES = Object.freeze([
 export const UNLIMITED_GEO_TOOLS = Object.freeze([
   'tuxun_geocode', 'tuxun_satellite', 'tuxun_roads', 'tuxun_terrain', 'tuxun_streetview',
   'tuxun_landmarks', 'tuxun_measure', 'tuxun_image_view', 'tuxun_enum', 'tuxun_kb_search',
-  'tuxun_kb_read', 'tuxun_kb_catalog',
+  'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_geo_cache', 'tuxun_visual_aid',
+  'tuxun_cue_atlas', 'tuxun_investigation_plan',
   'read_image', 'pwsh', 'bash', 'read', 'write', 'edit', 'apply_patch', 'glob', 'grep',
 ])
 const UNLIMITED_SERVICE_SET = new Set(UNLIMITED_GEO_SERVICES)

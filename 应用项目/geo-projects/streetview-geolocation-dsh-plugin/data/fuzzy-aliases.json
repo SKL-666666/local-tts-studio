@@ -6,17 +6,78 @@
   },
   {
     "name": "电线杆",
-    "triggers": ["电线杆", "电杆", "电线柱", "电线木杆", "线杆"],
-    "expand": ["电线杆", "电杆", "电线柱", "电线木杆"]
+    "triggers": ["电线杆", "电杆", "电线柱", "电线木杆", "线杆", "utility pole", "utility poles", "power pole", "power poles", "telephone pole", "telephone poles"],
+    "expand": ["电线杆", "电杆", "电线柱", "电线木杆", "utility pole", "power pole", "telephone pole"]
   },
   {
     "name": "路桩/防撞柱",
-    "triggers": ["路桩", "防撞柱", "警示柱", "导向柱", "轮廓标", "bollard"],
-    "expand": ["路桩", "防撞柱", "警示柱", "导向柱", "轮廓标", "bollard"]
+    "triggers": ["路桩", "防撞柱", "警示柱", "示警柱", "导向柱", "导向标", "轮廓标", "反光柱", "bollard", "bollards", "delineator", "delineators", "reflector post", "reflective post"],
+    "expand": ["路桩", "防撞柱", "警示柱", "示警柱", "导向柱", "轮廓标", "反光柱", "bollard", "bollards", "delineator"]
   },
   {
     "name": "车牌/牌照",
-    "triggers": ["车牌", "牌照", "号牌", "license plate", "number plate"],
-    "expand": ["车牌", "牌照", "号牌", "license plate", "number plate"]
+    "triggers": ["车牌", "牌照", "号牌", "车辆号牌", "车牌号", "license plate", "license plates", "number plate", "number plates", "registration plate", "registration plates"],
+    "expand": ["车牌", "牌照", "号牌", "车牌号", "license plate", "number plate", "registration plate"]
+  },
+  {
+    "name": "蓝色车牌/蓝底白字",
+    "triggers": ["蓝牌", "蓝色车牌", "蓝底车牌", "蓝底白字", "蓝底", "blue license plate", "blue plate"],
+    "expand": ["蓝色车牌", "蓝底车牌", "蓝底白字", "蓝牌", "蓝色牌照", "blue license plate"]
+  },
+  {
+    "name": "黄色车牌/黄底黑字",
+    "triggers": ["黄牌", "黄色车牌", "黄底车牌", "黄底黑字", "黄底", "yellow license plate", "yellow plate"],
+    "expand": ["黄色车牌", "黄底车牌", "黄底黑字", "黄牌", "黄色牌照", "yellow license plate"]
+  },
+  {
+    "name": "路缘/路牙",
+    "triggers": ["路缘", "路缘石", "路牙", "道牙", "路沿", "路沿石", "马路牙子", "curb", "curbs", "kerb", "kerbs"],
+    "expand": ["路缘", "路缘石", "路沿", "路沿石", "路牙", "道牙", "马路牙子", "curb", "kerb"]
+  },
+  {
+    "name": "黄色路缘/黄色路牙",
+    "triggers": ["黄色路缘", "黄色路缘石", "黄色路牙", "黄色路沿", "黄色路侧石", "yellow curb", "yellow curbs", "yellow kerb", "yellow kerbs"],
+    "expand": ["黄色路缘", "黄色路缘石", "黄色路沿", "黄色路沿石", "黄色路牙", "黄色路牙石", "yellow curb", "yellow kerb"],
+    "near": [{ "left": ["黄色"], "right": ["路缘石", "路缘", "路沿石", "路沿", "路牙石", "路牙"], "window": 10 }]
+  },
+  {
+    "name": "黄色道路标线/黄色边线",
+    "triggers": ["黄色边线", "道路黄边", "黄色标线", "黄色实线", "黄色路侧线", "黄色道路标线", "黄色车道线", "yellow edge line", "yellow line", "yellow lines", "yellow road line"],
+    "expand": ["黄色边线", "道路黄边", "道路黄线", "黄色标线", "黄色实线", "黄色路侧线", "yellow edge line", "yellow road line"]
+  },
+  {
+    "name": "道路标线/车道线",
+    "triggers": ["道路标线", "路面标线", "地面标线", "交通标线", "标线", "车道线", "road marking", "road markings", "lane marking", "lane markings"],
+    "expand": ["道路标线", "路面标线", "地面标线", "交通标线", "标线", "车道线", "road markings", "lane markings"]
+  },
+  {
+    "name": "双黄线",
+    "triggers": ["双黄线", "双黄实线", "double yellow line", "double yellow lines"],
+    "expand": ["双黄线", "双黄实线", "double yellow line", "double yellow lines"]
+  },
+  {
+    "name": "路牌/交通标志",
+    "triggers": ["交通标志", "交通标识", "道路标志", "路牌", "指示牌", "路名牌", "街名牌", "街道名牌", "road sign", "road signs", "traffic sign", "traffic signs"],
+    "expand": ["交通标志", "交通标识", "道路标志", "路牌", "指示牌", "路名牌", "街名牌", "街道名牌", "road sign", "traffic sign"]
+  },
+  {
+    "name": "出租车",
+    "triggers": ["出租车", "出租汽车", "计程车", "的士", "出租车涂装", "taxi", "taxis", "taxicab", "cab", "cabs"],
+    "expand": ["出租车", "出租汽车", "出租车涂装", "的士", "taxi", "taxicab", "cab"]
+  },
+  {
+    "name": "街景车/特殊采集车",
+    "triggers": ["街景车", "街景拍摄车", "谷歌车", "谷歌街景车", "特殊街景车", "google car", "google street view car", "street view car", "metacar", "meta car"],
+    "expand": ["街景车", "特殊街景车", "谷歌街景车", "谷歌车", "street view car", "google car", "metacar"]
+  },
+  {
+    "name": "屋顶水箱/水塔",
+    "triggers": ["水箱", "水塔", "屋顶水箱", "water tank", "water tanks", "water tower", "water towers", "rooftop tank"],
+    "expand": ["水箱", "屋顶水箱", "水塔", "water tank", "water tower"]
+  },
+  {
+    "name": "路灯/街灯",
+    "triggers": ["路灯", "街灯", "路灯杆", "street light", "street lights", "streetlight", "streetlights", "street lamp", "street lamps", "lamp post", "lamp posts"],
+    "expand": ["路灯", "街灯", "路灯杆", "street light", "streetlight", "street lamp", "lamp post"]
   }
 ]

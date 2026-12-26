@@ -622,6 +622,25 @@ export async function updateHypothesis({ label, status, level, note, coverage, l
   })
 }
 
+/** 地图工作台拖拽候选点：按案件 id 定位，只改坐标，不依赖该案件此刻是否 active。 */
+export async function moveHypothesis({ caseId, hypothesisId, lat, lon } = {}) {
+  const wantedCase = requireText(caseId, 'caseId')
+  const wantedHyp = requireText(hypothesisId, 'hypothesisId')
+  if (lat === undefined && lon === undefined) throw new LedgerError('拖拽移动至少需要 lat 或 lon')
+  return withState(FILE, INITIAL, state => {
+    const c = (state.cases ?? []).find(item => item.id === wantedCase)
+    if (!c) throw new LedgerError(`没有案件 ${wantedCase}`)
+    const h = c.hypotheses.find(item => item.id === wantedHyp)
+    if (!h) throw new LedgerError(`案件 ${wantedCase} 中没有候选 ${wantedHyp}`)
+    const next = normalizeMapFields({ lat, lon }, h)
+    if (next.lat == null || next.lon == null) throw new LedgerError('候选点必须同时具有合法经纬度才能移动')
+    h.lat = next.lat
+    h.lon = next.lon
+    c.updatedAt = nowIso()
+    return { case: c, hypothesis: h }
+  })
+}
+
 export async function addNextCheck({ text: content } = {}) {
   const value = requireText(content, 'text（下一步要确认的线索）')
   return withState(FILE, INITIAL, state => {

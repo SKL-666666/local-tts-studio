@@ -846,6 +846,25 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
       const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * py / n))) * 180 / Math.PI
       return { lon: ((lon + 540) % 360) - 180, lat: clamp(lat, -85.05112878, 85.05112878) }
     }
+    function roundGeo(v) { return Math.round(v * 100000) / 100000 }
+    function screenToGeo(clientX, clientY, cam, rect, size) {
+      const center = mapProject(cam.lon, cam.lat, cam.zoom)
+      const px = center.x + (clientX - rect.left - size.w / 2)
+      const py = center.y + (clientY - rect.top - size.h / 2)
+      const p = mapUnproject(px, py, cam.zoom)
+      return { lon: roundGeo(p.lon), lat: roundGeo(p.lat) }
+    }
+    function geoDistanceMeters(a, b) {
+      const rad = Math.PI / 180
+      const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2
+      return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(h)))
+    }
+    function formatDistance(meters) {
+      if (!Number.isFinite(meters)) return '—'
+      if (meters < 1000) return Math.round(meters) + ' m'
+      return (meters / 1000).toFixed(meters < 10000 ? 2 : 1) + ' km'
+    }
     // 以屏幕上的 (ax,ay) 为锚点缩放：该点下的地理坐标在缩放过程中保持在同一像素位置。
     function zoomAround(view, targetZoom, ax, ay, size) {
       const nextZoom = clamp(targetZoom, 1, 18)
@@ -873,8 +892,10 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
           const body = await fetchMapSnapshot()
           setSnapshot(body)
           setError('')
+          return body
         } catch (err) {
           setError(String(err?.message ?? err))
+          return null
         } finally { setLoading(false) }
       }, [])
       useEffect(() => {
@@ -885,26 +906,45 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
       return { snapshot, error, refresh }
     }
 
-    function GeoMap({ snapshot }) {
-      const points = useMemo(() => (snapshot?.current?.hypotheses ?? []).filter(h =>
+    function GeoMap({ snapshot, onRefresh }) {
+      const basePoints = useMemo(() => (snapshot?.current?.hypotheses ?? []).filter(h =>
         typeof h.lat === 'number' && typeof h.lon === 'number' && Number.isFinite(h.lat) && Number.isFinite(h.lon),
       ), [snapshot])
-      const signature = (snapshot?.current?.id ?? '') + '|' + points.map(p => [p.id, p.lat, p.lon].join(':')).join('|')
+      const [overrides, setOverrides] = useState({})
+      const points = useMemo(() => basePoints.map(p => overrides[p.id] ? { ...p, lat: overrides[p.id].lat, lon: overrides[p.id].lon, _pending: true } : p), [basePoints, overrides])
+      // 仅“案件或候选集合”变化时自动适配视野；轮询/拖动修正单个坐标不重置用户的缩放和选中。
+      const fitKey = (snapshot?.current?.id ?? '') + '|' + basePoints.map(p => p.id).join(',')
       const [view, setView] = useState(() => fitMapView(points))
       const [source, setSource] = useState('street')
       const [selected, setSelected] = useState(null)
       const [size, setSize] = useState({ w: 360, h: 420 })
       const [dragging, setDragging] = useState(false)
       const [settled, setSettled] = useState(null)
+      const [measure, setMeasure] = useState(null)
+      const [saveError, setSaveError] = useState('')
+      const [savingId, setSavingId] = useState(null)
+      const [copied, setCopied] = useState('')
       const hostRef = useRef(null)
       const planeRef = useRef(null)
       const markerRefs = useRef(new Map())
+      const measureRefs = useRef({ line: null, a: null, b: null, label: null })
+      const measureRef = useRef(null)
+      measureRef.current = measure
       const drag = useRef(null)
       const fitted = useRef('')
       const camRef = useRef(view)
       const animRef = useRef(null)
       const pointsRef = useRef(points)
+      const basePointsRef = useRef(basePoints)
+      const snapshotRef = useRef(snapshot)
+      const sizeRef = useRef(size)
+      const [ruler, setRuler] = useState(false)
+      const onRefreshRef = useRef(onRefresh)
       pointsRef.current = points
+      basePointsRef.current = basePoints
+      snapshotRef.current = snapshot
+      sizeRef.current = size
+      onRefreshRef.current = onRefresh
 
       useEffect(() => {
         if (!hostRef.current || typeof ResizeObserver === 'undefined') return undefined
@@ -916,17 +956,36 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
         return () => ro.disconnect()
       }, [])
       useEffect(() => {
-        if (fitted.current === signature || !points.length) return
-        fitted.current = signature
+        if (fitted.current === fitKey || !basePoints.length) return
+        fitted.current = fitKey
         if (animRef.current?.raf) cancelAnimationFrame(animRef.current.raf)
         animRef.current = null
         drag.current = null
         setDragging(false)
-        const next = fitMapView(points)
+        setOverrides({})
+        setSaveError('')
+        const next = fitMapView(basePoints)
         camRef.current = next
         setView(next)
         setSelected(null)
-      }, [signature, points])
+      }, [fitKey])
+      // 保存成功且新快照已带服务器坐标后，撤掉本地乐观覆盖，避免界面短暂回跳。
+      useEffect(() => {
+        setOverrides(prev => {
+          const ids = Object.keys(prev)
+          if (!ids.length) return prev
+          const next = { ...prev }
+          let changed = false
+          for (const id of ids) {
+            const p = basePoints.find(item => item.id === id)
+            if (p && Math.abs(p.lat - prev[id].lat) < 0.0000002 && Math.abs(p.lon - prev[id].lon) < 0.0000002) {
+              delete next[id]
+              changed = true
+            }
+          }
+          return changed ? next : prev
+        })
+      }, [basePoints])
       useEffect(() => { if (selected && !points.some(p => p.id === selected)) setSelected(null) }, [points, selected])
       useEffect(() => () => {
         if (animRef.current?.raf) cancelAnimationFrame(animRef.current.raf)
@@ -975,6 +1034,24 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
 
       // 逐帧只改 DOM：plane 用 translate3d + scale 做 GPU 合成，标记按当前小数 zoom 重新投影。
       // 这样连续缩放不会每帧重算/重挂载瓦片，也不会卡在整数层之间一跳一跳。
+      const drawMeasure = (cam, m = measureRef.current) => {
+        const refs = measureRefs.current
+        if (!m || !refs.line) return
+        const c = mapProject(cam.lon, cam.lat, cam.zoom)
+        const project = p => {
+          const pos = mapProject(p.lon, p.lat, cam.zoom)
+          return [size.w / 2 + pos.x - c.x, size.h / 2 + pos.y - c.y]
+        }
+        const [ax, ay] = project(m.a), [bx, by] = project(m.b)
+        refs.line.setAttribute('x1', ax); refs.line.setAttribute('y1', ay)
+        refs.line.setAttribute('x2', bx); refs.line.setAttribute('y2', by)
+        refs.a?.setAttribute('cx', ax); refs.a?.setAttribute('cy', ay)
+        refs.b?.setAttribute('cx', bx); refs.b?.setAttribute('cy', by)
+        if (refs.label) {
+          refs.label.style.left = ((ax + bx) / 2) + 'px'
+          refs.label.style.top = ((ay + by) / 2) + 'px'
+        }
+      }
       const paintCamera = cam => {
         const plane = planeRef.current
         if (plane) {
@@ -994,6 +1071,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
           el.style.left = (size.w / 2 + pos.x - c.x) + 'px'
           el.style.top = (size.h / 2 + pos.y - c.y) + 'px'
         }
+        drawMeasure(cam)
       }
       const stopZoom = () => {
         const a = animRef.current
@@ -1052,6 +1130,80 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
         camRef.current = next
         setView(next)
       }
+      const savePin = async (id, target, previous) => {
+        const caseId = snapshotRef.current?.current?.id
+        if (!caseId) {
+          setOverrides(prev => { const next = { ...prev }; delete next[id]; return next })
+          setSaveError('没有可保存的候选案件，已撤销这次拖动')
+          return
+        }
+        setSavingId(id)
+        setSaveError('')
+        try {
+          const response = await fetch(requestUrl(MAP_ENDPOINT), {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'move_hypothesis', caseId, hypothesisId: id, lat: target.lat, lon: target.lon }),
+          })
+          const body = await response.json().catch(() => ({}))
+          if (!response.ok || body.ok === false) throw new Error(body.error || ('HTTP ' + response.status))
+          // 保留乐观位置，直到下一次快照确实带回同一坐标；网络刷新失败也不会先跳回旧点。
+          await onRefreshRef.current?.()
+        } catch (err) {
+          setOverrides(prev => {
+            if (!prev[id]) return prev
+            const next = { ...prev }; delete next[id]
+            return next
+          })
+          // 若拖动的是已有未落盘覆盖，恢复进入本次拖动前的位置更接近服务器真实状态。
+          if (previous) setOverrides(prev => ({ ...prev, [id]: previous }))
+          setSaveError('坐标未保存：' + String(err?.message ?? err))
+        } finally { setSavingId(null) }
+      }
+      const endDrag = (cancelled = false) => {
+        const d = drag.current
+        drag.current = null
+        setDragging(false)
+        if (!d) return
+        if (d.mode === 'measure') {
+          if (cancelled) setMeasure(d.prev ?? null)
+          return
+        }
+        if (d.mode !== 'pin') return
+        if (cancelled) {
+          setOverrides(prev => {
+            if (!prev[d.id]) return prev
+            const next = { ...prev }
+            if (d.previous) next[d.id] = d.previous
+            else delete next[d.id]
+            return next
+          })
+          return
+        }
+        const target = d.target
+        if (!d.moved || !target) {
+          setOverrides(prev => {
+            if (!d.previous && prev[d.id]) {
+              const next = { ...prev }; delete next[d.id]
+              return next
+            }
+            return prev
+          })
+          return
+        }
+        const unchanged = Math.abs(target.lat - d.orig.lat) < 0.0000002 && Math.abs(target.lon - d.orig.lon) < 0.0000002
+        if (unchanged) {
+          setOverrides(prev => {
+            if (!prev[d.id]) return prev
+            const next = { ...prev }
+            if (d.previous) next[d.id] = d.previous
+            else delete next[d.id]
+            return next
+          })
+          return
+        }
+        savePin(d.id, target, d.previous)
+      }
       const paintLayer = (layer, kind) => layer.tiles.map(t => h('img', {
         key: kind + ':' + layer.z + ':' + t.tx + ':' + t.ty + ':' + source,
         src: t.url, alt: '', draggable: false, decoding: 'async',
@@ -1075,36 +1227,82 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
         }))
       }
       const activeCenter = mapProject(view.lon, view.lat, zoom)
+      const selectedPoint = points.find(p => p.id === selected) ?? null
+      const projectScreen = p => {
+        const pos = mapProject(p.lon, p.lat, view.zoom)
+        return [size.w / 2 + pos.x - activeCenter.x, size.h / 2 + pos.y - activeCenter.y]
+      }
+      const measureA = measure ? projectScreen(measure.a) : null
+      const measureB = measure ? projectScreen(measure.b) : null
+      const measureText = measure ? formatDistance(geoDistanceMeters(measure.a, measure.b)) : ''
+      const copyCoords = () => {
+        if (!selectedPoint || !navigator.clipboard?.writeText) return
+        navigator.clipboard.writeText(selectedPoint.lat.toFixed(5) + ', ' + selectedPoint.lon.toFixed(5)).then(() => {
+          setCopied(selectedPoint.id)
+          setTimeout(() => setCopied(''), 1200)
+        }).catch(() => {})
+      }
       const ctrl = {
         width: 32, height: 32, borderRadius: 7, border: '1px solid rgba(70,62,48,.14)',
         background: 'rgba(253,251,247,.93)', color: '#3d392f', cursor: 'pointer', fontSize: 18, lineHeight: '30px',
         textAlign: 'center', padding: 0, boxShadow: '0 1px 2px rgba(45,38,25,.14), 0 4px 12px rgba(45,38,25,.09)',
       }
+      const cardBtn = {
+        border: '1px solid rgba(70,62,48,.18)', background: '#f7f2e8', color: '#4d4538',
+        borderRadius: 6, padding: '4px 8px', cursor: 'pointer', fontSize: 11, fontWeight: 550,
+      }
       return h('div', {
         ref: hostRef,
         style: {
           position: 'relative', overflow: 'hidden', width: '100%', height: '100%', flex: '1 1 auto', minHeight: 0,
-          background: MAP_PAPER, cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none',
+          background: MAP_PAPER, touchAction: 'none', userSelect: 'none',
+          cursor: dragging && drag.current?.mode !== 'measure' ? 'grabbing' : (ruler || dragging) ? 'crosshair' : 'grab',
           WebkitUserSelect: 'none', fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
         },
         onPointerDown: event => {
           if (event.button !== 0 || event.target?.closest?.('button')) return
           if (stopZoom()) setView(camRef.current)
           try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
-          drag.current = { x: event.clientX, y: event.clientY }
+          if (event.shiftKey || ruler) {
+            const rect = hostRef.current?.getBoundingClientRect()
+            if (!rect) return
+            const anchor = screenToGeo(event.clientX, event.clientY, camRef.current, rect, size)
+            drag.current = { mode: 'measure', anchor, prev: measureRef.current }
+            setMeasure({ a: anchor, b: anchor })
+          } else {
+            drag.current = { mode: 'pan', x: event.clientX, y: event.clientY }
+          }
           setDragging(true)
         },
         onPointerMove: event => {
-          if (!drag.current) return
-          // 手指/鼠标往右拖，地图跟手往右走：位移与指针同号。
-          const dx = event.clientX - drag.current.x
-          const dy = event.clientY - drag.current.y
-          drag.current = { x: event.clientX, y: event.clientY }
-          panBy(dx, dy)
+          const d = drag.current
+          if (!d) return
+          if (d.mode === 'pan') {
+            // 手指/鼠标往右拖，地图跟手往右走：位移与指针同号。
+            const dx = event.clientX - d.x
+            const dy = event.clientY - d.y
+            drag.current = { mode: 'pan', x: event.clientX, y: event.clientY }
+            panBy(dx, dy)
+            return
+          }
+          const rect = hostRef.current?.getBoundingClientRect()
+          if (!rect) return
+          if (d.mode === 'measure') {
+            const b = screenToGeo(event.clientX, event.clientY, camRef.current, rect, size)
+            setMeasure({ a: d.anchor, b })
+            return
+          }
+          if (d.mode === 'pin') {
+            if (!d.moved && Math.hypot(event.clientX - d.x, event.clientY - d.y) < 3) return
+            d.moved = true
+            const target = screenToGeo(event.clientX, event.clientY, camRef.current, rect, size)
+            d.target = target
+            setOverrides(prev => ({ ...prev, [d.id]: target }))
+          }
         },
-        onPointerUp: () => { drag.current = null; setDragging(false) },
-        onPointerCancel: () => { drag.current = null; setDragging(false) },
-        onLostPointerCapture: () => { drag.current = null; setDragging(false) },
+        onPointerUp: () => endDrag(false),
+        onPointerCancel: () => endDrag(true),
+        onLostPointerCapture: () => { if (drag.current) endDrag(true) },
         onWheel: event => {
           event.preventDefault()
           const rect = hostRef.current?.getBoundingClientRect()
@@ -1130,6 +1328,27 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
           ...(settled && settled.source === source && settled.key !== layerKey ? paintSettled(settled) : []),
           ...paintLayer(currentLayer, 'live'),
         ),
+        measure ? h('svg', {
+          width: size.w, height: size.h, viewBox: '0 0 ' + size.w + ' ' + size.h,
+          style: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 3, overflow: 'visible' },
+        },
+          h('line', {
+            ref: el => { measureRefs.current.line = el },
+            x1: measureA[0], y1: measureA[1], x2: measureB[0], y2: measureB[1],
+            stroke: '#3f372b', strokeWidth: 2, strokeDasharray: '6 4', strokeLinecap: 'round',
+          }),
+          h('circle', { ref: el => { measureRefs.current.a = el }, cx: measureA[0], cy: measureA[1], r: 4, fill: '#fffaf2', stroke: '#3f372b', strokeWidth: 2 }),
+          h('circle', { ref: el => { measureRefs.current.b = el }, cx: measureB[0], cy: measureB[1], r: 4, fill: '#fffaf2', stroke: '#3f372b', strokeWidth: 2 }),
+        ) : null,
+        measure ? h('div', {
+          ref: el => { measureRefs.current.label = el },
+          style: {
+            position: 'absolute', left: (measureA[0] + measureB[0]) / 2, top: (measureA[1] + measureB[1]) / 2,
+            transform: 'translate(-50%, -50%)', zIndex: 7, pointerEvents: 'none',
+            background: 'rgba(47,43,34,.9)', color: '#fffaf2', fontSize: 11, fontWeight: 600,
+            padding: '3px 7px', borderRadius: 6, whiteSpace: 'nowrap', boxShadow: '0 2px 6px rgba(20,16,10,.22)',
+          },
+        }, '直线 ' + measureText) : null,
         ...points.map((p, index) => {
           const pos = mapProject(p.lon, p.lat, zoom)
           const sx = size.w / 2 + pos.x - activeCenter.x, sy = size.h / 2 + pos.y - activeCenter.y
@@ -1137,16 +1356,29 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
           const isSelected = p.id === selected
           const side = isSelected ? 26 : 22
           return h('button', {
-            key: p.id, type: 'button', title: (index + 1) + '. ' + p.label + ' · ' + p.status,
+            key: p.id, type: 'button', title: (index + 1) + '. ' + p.label + ' · ' + p.status + ' · 可拖动修正位置',
             ref: el => { if (el) markerRefs.current.set(p.id, el); else markerRefs.current.delete(p.id) },
-            onPointerDown: event => event.stopPropagation(),
+            onPointerDown: event => {
+              if (event.button !== 0) return
+              event.stopPropagation()
+              if (stopZoom()) setView(camRef.current)
+              try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
+              drag.current = {
+                mode: 'pin', id: p.id, x: event.clientX, y: event.clientY, moved: false,
+                orig: { lat: p.lat, lon: p.lon }, previous: overrides[p.id] ?? null, target: { lat: p.lat, lon: p.lon },
+              }
+              setSelected(p.id)
+              setDragging(true)
+            },
             onClick: event => { event.stopPropagation(); setSelected(p.id) },
             style: {
               position: 'absolute', left: sx, top: sy, transform: 'translate(-50%, -50%)',
               width: side, height: side, padding: 0, borderRadius: '50%', border: '2px solid rgba(255,252,244,.96)',
-              background: color, color: '#fffaf2', fontWeight: 650, fontSize: 11, cursor: 'pointer',
+              background: color, color: '#fffaf2', fontWeight: 650, fontSize: 11, zIndex: 5,
+              cursor: savingId === p.id ? 'progress' : p._pending ? 'grabbing' : 'grab',
+              opacity: savingId === p.id ? 0.72 : 1,
               boxShadow: isSelected ? '0 0 0 2px rgba(47,43,34,.62), 0 3px 8px rgba(30,25,18,.35)' : '0 1px 4px rgba(30,25,18,.38)',
-              transition: 'width .16s ease, height .16s ease, box-shadow .16s ease, background .2s ease',
+              transition: 'width .16s ease, height .16s ease, box-shadow .16s ease, background .2s ease, opacity .16s ease',
               display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
             },
           }, String(index + 1))
@@ -1158,15 +1390,20 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
             type: 'button', style: { ...ctrl, fontSize: 15 }, title: '适配全部候选', 'aria-label': '适配全部候选',
             onClick: () => {
               stopZoom()
-              fitted.current = ''
               if (points.length) {
                 const next = fitMapView(points)
-                fitted.current = signature
+                fitted.current = fitKey
                 camRef.current = next
                 setView(next)
               }
             },
           }, '⤢'),
+          h('button', {
+            type: 'button', title: '测距：点击后在地图上拖动；也可随时按住 Shift 拖动',
+            'aria-label': '测距', 'aria-pressed': ruler,
+            onClick: () => setRuler(value => !value),
+            style: { ...ctrl, fontSize: 15, background: ruler ? '#5c5345' : 'rgba(253,251,247,.93)', color: ruler ? '#fffaf2' : '#3d392f' },
+          }, '↔'),
         ),
         h('div', {
           style: {
@@ -1182,6 +1419,70 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
             transition: 'background .16s ease, color .16s ease',
           },
         }, item.label))),
+        saveError ? h('div', {
+          title: '点击关闭', onClick: () => setSaveError(''),
+          style: {
+            position: 'absolute', left: 10, right: 54, top: 48, zIndex: 11, padding: '7px 9px', borderRadius: 7,
+            background: 'rgba(126,54,40,.94)', color: '#fffaf2', fontSize: 11, lineHeight: 1.45, cursor: 'pointer',
+            boxShadow: '0 3px 10px rgba(42,25,18,.24)',
+          },
+        }, saveError) : null,
+        measure ? h('div', {
+          style: {
+            position: 'absolute', left: 10, top: 48, zIndex: 6, display: 'flex', alignItems: 'center', gap: 6,
+            padding: '4px 7px', borderRadius: 7, background: 'rgba(253,251,247,.93)', border: '1px solid rgba(70,62,48,.12)',
+            color: '#554c3f', fontSize: 11, boxShadow: '0 1px 4px rgba(45,38,25,.12)',
+          },
+        },
+          h('span', null, '测距 ' + measureText + '（大圆直线）'),
+          h('button', { type: 'button', style: { ...cardBtn, padding: '2px 6px' }, onClick: () => setMeasure(null) }, '清除'),
+        ) : null,
+        selectedPoint ? h('div', {
+          style: {
+            position: 'absolute', left: 10, right: 10, bottom: 24, zIndex: 12, padding: '10px 12px',
+            background: 'rgba(253,251,247,.97)', border: '1px solid rgba(70,62,48,.14)', borderRadius: 10,
+            boxShadow: '0 4px 18px rgba(45,38,25,.2)', color: '#39332a', fontSize: 12, cursor: 'default',
+            maxHeight: '46%', overflow: 'auto', boxSizing: 'border-box',
+          },
+          onPointerDown: event => event.stopPropagation(),
+          onWheel: event => event.stopPropagation(),
+        },
+          h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 8 } },
+            h('div', { style: { flex: '1 1 auto', minWidth: 0 } },
+              h('div', { style: { fontWeight: 700, fontSize: 13, lineHeight: 1.4, wordBreak: 'break-word' } }, selectedPoint.label),
+              h('div', { style: { marginTop: 3, fontSize: 11, color: '#776d5d', lineHeight: 1.45 } },
+                '候选 ' + selectedPoint.status + ' · 覆盖 ' + selectedPoint.coverage + ' · 把握度 ' + (selectedPoint.confidence == null ? '未填' : selectedPoint.confidence + '%')),
+            ),
+            h('button', {
+              type: 'button', title: '关闭候选详情', 'aria-label': '关闭候选详情', onClick: () => setSelected(null),
+              style: { border: 0, background: 'transparent', color: '#7c7364', cursor: 'pointer', fontSize: 18, lineHeight: '18px', padding: '0 2px' },
+            }, '×'),
+          ),
+          h('div', { style: { marginTop: 7, fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', fontSize: 11, color: '#4e463a', wordBreak: 'break-all' } },
+            selectedPoint.lat.toFixed(5) + ', ' + selectedPoint.lon.toFixed(5)),
+          selectedPoint.note ? h('div', { style: { marginTop: 6, lineHeight: 1.55, color: '#514a3f', wordBreak: 'break-word' } }, selectedPoint.note) : null,
+          h('div', { style: { marginTop: 7, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 11 } },
+            h('span', { style: { color: '#3f7651', fontWeight: 650 } }, '支持 ' + selectedPoint.supports),
+            h('span', { style: { color: '#9a5347', fontWeight: 650 } }, '反证 ' + selectedPoint.rejects),
+            savingId === selectedPoint.id
+              ? h('span', { style: { color: '#8a662c' } }, '正在保存坐标…')
+              : selectedPoint._pending
+                ? h('span', { style: { color: '#8a662c' } }, '已移动，等待服务器确认')
+                : h('span', { style: { color: '#7c7466' } }, '拖动图钉可手动修正坐标'),
+          ),
+          h('div', { style: { marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' } },
+            h('button', { type: 'button', style: cardBtn, onClick: copyCoords }, copied === selectedPoint.id ? '已复制' : '复制坐标'),
+            h('button', {
+              type: 'button', style: cardBtn,
+              onClick: () => {
+                stopZoom()
+                const next = { lon: selectedPoint.lon, lat: selectedPoint.lat, zoom: Math.max(camRef.current.zoom, 15) }
+                camRef.current = next
+                setView(next)
+              },
+            }, '放大到此处'),
+          ),
+        ) : null,
         h('div', {
           style: {
             position: 'absolute', left: 6, bottom: 4, padding: '0 4px', borderRadius: 3, pointerEvents: 'none',
@@ -1196,7 +1497,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
       const state = useMapSnapshot(3000)
       return h('div', {
         style: { height: '100%', width: '100%', display: 'flex', overflow: 'hidden', background: MAP_PAPER },
-      }, h(GeoMap, { snapshot: state.snapshot }))
+      }, h(GeoMap, { snapshot: state.snapshot, onRefresh: state.refresh }))
     }
 
     function apply(ctx) {

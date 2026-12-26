@@ -7,8 +7,8 @@ const sidebar = src.slice(src.indexOf('function MapSidebar()'), src.indexOf('fun
 const mapBlock = src.slice(src.indexOf('const TILE_SOURCES'), src.indexOf('function apply(ctx)'))
 assert.ok(sidebar.includes('h(GeoMap'), '右栏必须渲染地图')
 assert.ok(!/MapHeader|MapLegend|summary|结论|读取失败|图例|当前案件没有/.test(sidebar), '右栏不应有标题、结论、图例或提示文字')
-assert.ok(src.includes('const dx = event.clientX - drag.current.x'), '横向拖动必须与指针同向')
-assert.ok(src.includes('const dy = event.clientY - drag.current.y'), '纵向拖动必须与指针同向')
+assert.ok(src.includes('const dx = event.clientX - d.x'), '横向拖动必须与指针同向')
+assert.ok(src.includes('const dy = event.clientY - d.y'), '纵向拖动必须与指针同向')
 assert.ok(src.includes('let lon = prev.lon - dx / world * 360'), '向右拖时相机中心必须向西，内容才跟着右移')
 assert.ok(src.includes('prev.lat + dy / world'), '向下拖时相机中心必须向北，内容才跟着下移')
 assert.ok(src.includes('const zLow = Math.min(zInt, 2)'), '冷启动低清缩略图层缺失')
@@ -27,7 +27,13 @@ assert.ok(src.includes('img.decode().then(() => resolve(true)'), '换层必须�
 assert.ok(!src.includes('backdropFilter'), '地图控件不应使用开销高的实时背景模糊')
 assert.ok(src.includes('background: MAP_PAPER'), '地图底色必须是暖色纸张而不是深色')
 assert.ok(!/#10141c|#081018|#38bdf8|#22c55e|#f59e0b/.test(mapBlock), '地图不应保留旧的深蓝/霓虹色')
-assert.ok(src.includes('transition: \'width .16s ease, height .16s ease, box-shadow .16s ease, background .2s ease\''), '图钉过渡缺失')
+assert.ok(src.includes('transition: \'width .16s ease, height .16s ease, box-shadow .16s ease, background .2s ease, opacity .16s ease\''), '图钉过渡缺失')
+assert.ok(src.includes("action: 'move_hypothesis'"), '地图图钉必须写回候选坐标')
+assert.ok(src.includes('mode: \'pin\''), '图钉必须支持拖动模式')
+assert.ok(src.includes("title: '测距"), '地图必须具备测距入口')
+assert.ok(src.includes('geoDistanceMeters'), '测距必须按大圆距离计算')
+assert.ok(src.includes('selectedPoint ? h('), '点击候选必须展示详情卡')
+assert.ok(src.includes('const fitKey ='), '单个候选坐标变化不应重置用户视野')
 // 数值验证：同一锚点在连续缩放的起点、中间帧、终点都必须落在同一屏幕像素。
 const project = (lon, lat, z) => {
   const n = 256 * (2 ** z), x = (lon + 180) / 360 * n
@@ -54,4 +60,4 @@ for (const tz of [4.07, 4.3, 4.6]) {
   const out = screen(geo, around(start, tz, ...anchor, size), size)
   assert.ok(Math.abs(out[0] - anchor[0]) < 1e-7 && Math.abs(out[1] - anchor[1]) < 1e-7, `鼠标锚点在 zoom ${tz} 发生漂移`)
 }
-console.log(JSON.stringify({ ok: true, pureMapSidebar: true, dragFollowsPointer: true, fractionalZoom: true, gpuTransformAnimation: true, cursorAnchoredZoom: true, anchorDriftPx: 0, noExpensiveBackdropBlur: true, lowResPlaceholder: true, previousLoadedLayer: true, warmPalette: true }))
+console.log(JSON.stringify({ ok: true, pureMapSidebar: true, dragFollowsPointer: true, fractionalZoom: true, gpuTransformAnimation: true, cursorAnchoredZoom: true, anchorDriftPx: 0, noExpensiveBackdropBlur: true, lowResPlaceholder: true, previousLoadedLayer: true, warmPalette: true, pinDragWriteBack: true, ruler: true, candidateCard: true }))

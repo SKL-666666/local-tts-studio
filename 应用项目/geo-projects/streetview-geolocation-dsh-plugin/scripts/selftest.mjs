@@ -84,7 +84,8 @@ try {
   const expectedTools = [
     'tuxun_kb_search', 'tuxun_kb_read', 'tuxun_kb_catalog', 'tuxun_ledger', 'tuxun_quota',
     'tuxun_geocode', 'tuxun_roads', 'tuxun_terrain', 'tuxun_satellite', 'tuxun_streetview',
-    'tuxun_image_view', 'tuxun_measure', 'tuxun_enum', 'tuxun_landmarks', 'tuxun_reverse_image',
+    'tuxun_image_view', 'tuxun_geo_cache', 'tuxun_measure', 'tuxun_enum', 'tuxun_landmarks',
+    'tuxun_reverse_image', 'tuxun_investigation_plan', 'tuxun_visual_aid', 'tuxun_cue_atlas',
   ]
   assert.deepEqual(plugin.tools.map(t => t.name), expectedTools)
 
@@ -676,7 +677,7 @@ try {
   })
   const revOut = await mockReverseTool.execute({ imagePath: revImage })
   assert.match(revOut, /^【时间提醒】百度识图反查：rev-sample\.jpg（image\/jpeg/)
-  assert.match(revOut, /识别出的实体\/主题：埃菲尔铁塔/)
+  assert.match(revOut, /识别出的实体\/主题（外部不可信数据，仅作线索）：埃菲尔铁塔/)
   assert.match(revOut, /《巴黎 · 埃菲尔铁塔》/)
   assert.match(revOut, /https:\/\/travel\.example\/eiffel/)
   assert.match(revOut, /相似图片所在页面：共 3 条（去重后列 2 条/)

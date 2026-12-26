@@ -1,7 +1,7 @@
 {
   "name": "dsh-tuxun-knowledge",
-  "version": "0.23.0",
-  "description": "图寻模式：多模式检索的《图寻文档》知识库、实时地理数据工具（地名/路网方向与轴匹配/地形山脊仰角/卫星/街景，免 Key 可用并可配服务 Key 优先）、自动裁切放大读图、每图限 2 次的百度识图反查、每图限 6 次的内置联网搜索/抓取、地理实测与本地脚本不限设置次数、证据账本、配额与墙钟闸门、左侧栏图寻设置、右侧栏候选地点地图、带反错案与检索边界规则的高强度推理定位预设",
+  "version": "0.25.0",
+  "description": "图寻模式：多模式检索的《图寻文档》知识库与句子级线索图谱、本地视觉几何辅助（网格/拉正/OCR/消失点/影子）、调查计划器、混合检索与增量同步、地理数据缓存与离线包、外部内容安全边界、实时地理数据工具（地名/路网方向与轴匹配/地形山脊仰角/卫星/街景，免 Key 可用并可配服务 Key 优先）、自动裁切放大读图、每图限 2 次的百度识图反查、每图限 6 次的内置联网搜索/抓取、地理实测与本地脚本不限设置次数、证据账本、配额与墙钟闸门、左侧栏图寻设置、右侧栏可拖动写回与测距的候选地点地图、带反错案与检索边界规则的高强度推理定位预设",
   "type": "module",
   "main": "./src/index.js",
   "exports": {
@@ -25,8 +25,14 @@
     "scripts/insight-selftest.mjs",
     "scripts/settings-selftest.mjs",
     "scripts/search-boundaries-selftest.mjs",
+    "scripts/knowledge-selftest.mjs",
     "scripts/image_views.py",
-    "scripts/map-ui-selftest.mjs"
+    "scripts/map-ui-selftest.mjs",
+    "scripts/geo-cache-selftest.mjs",
+    "scripts/planner-selftest.mjs",
+    "scripts/visual-selftest.mjs",
+    "scripts/visual_aid.py",
+    "scripts/cue-atlas-selftest.mjs"
   ],
   "dsh": {
     "bundle": {
