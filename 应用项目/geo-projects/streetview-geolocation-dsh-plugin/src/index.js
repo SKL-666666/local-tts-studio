@@ -46,8 +46,8 @@ function makeTool({ name, description, properties = {}, required = [], execute }
       schema: { type: 'string' },
       render: (_args, value) => [{ type: 'text', text: value }],
     },
-    async execute(args) {
-      return execute(args ?? {})
+    async execute(args, runCtx) {
+      return execute(args ?? {}, runCtx)
     },
   }
 }
@@ -227,19 +227,20 @@ const catalogTool = makeTool({
   },
 })
 
-async function runLedger(args) {
+async function runLedger(args, runCtx = null) {
   const action = String(args.action ?? 'status').trim().toLowerCase()
+  const sessionId = runCtx?.agent?.id ?? null
   switch (action) {
     case 'status': {
-      const { active } = await getLedger()
+      const { active } = await getLedger({ sessionId })
       return formatLedger(active)
     }
     case 'export': {
-      const { active } = await getLedger()
+      const { active } = await getLedger({ sessionId })
       return active ? JSON.stringify(active, null, 2) : '当前没有进行中的案件。'
     }
     case 'open': {
-      const opened = await openCase({ title: args.title ?? '' })
+      const opened = await openCase({ title: args.title ?? '', sessionId })
       const quota = await startImage({ title: opened.title })
       return `${formatLedger(opened)}\n\n${formatStartResult(quota)}`
     }
@@ -247,6 +248,7 @@ async function runLedger(args) {
       const result = await addHypothesis({
         label: args.label, level: args.level, note: args.note, coverage: args.coverage,
         lat: args.lat, lon: args.lon, confidence: args.confidence,
+        sessionId,
       })
       return `${formatLedger(result.case)}\n${result.existed ? '该候选已存在，未重复创建。' : `已新增候选 ${result.hypothesis.id}。`}`
     }
@@ -256,6 +258,7 @@ async function runLedger(args) {
         context: args.context, reliability: args.reliability, supports: args.supports,
         rejects: args.rejects, source: args.source,
         diagnosticity: args.diagnosticity, precision: args.precision, legibility: args.legibility, rechecked: args.rechecked,
+        sessionId,
       })
       const auto = result.createdHypotheses?.length
         ? `\n自动登记了未分层候选：${result.createdHypotheses.join('、')}。请按地理尺度评估它们，必要时用 add_hypothesis / update_hypothesis 标注 level。`
@@ -263,29 +266,32 @@ async function runLedger(args) {
       return `${formatLedger(result.case)}\n已登记证据 ${result.evidence.id}。${auto}`
     }
     case 'update_evidence': {
-      const result = await updateEvidence({ ...args, id: args.id ?? args.evidenceId })
+      const result = await updateEvidence({ ...args, id: args.id ?? args.evidenceId, sessionId })
       return `${formatLedger(result.case)}\n已更新证据 ${result.evidence.id}。`
     }
     case 'update_hypothesis': {
       const result = await updateHypothesis({
         label: args.label ?? args.hypothesis, status: args.status, level: args.level, note: args.note,
         coverage: args.coverage, lat: args.lat, lon: args.lon, confidence: args.confidence,
+        sessionId,
       })
       return `${formatLedger(result.case)}\n已更新候选 ${result.hypothesis.id}。`
     }
     case 'add_next_check': {
-      const result = await addNextCheck({ text: args.text })
+      const result = await addNextCheck({ text: args.text, sessionId })
       return `${formatLedger(result.case)}\n已登记待验证 ${result.check.id}。`
     }
     case 'add_measurement': {
       const result = await addMeasurement({
         name: args.name, reference: args.reference, measured: args.measured, conclusion: args.conclusion,
+        sessionId,
       })
       return `${formatLedger(result.case)}\n已登记计量锚点 ${result.measurement.id}。`
     }
     case 'add_counter_check': {
       const result = await addCounterCheck({
         hypothesis: args.hypothesis ?? args.label, prediction: args.prediction, test: args.test, result: args.result, note: args.note,
+        sessionId,
       })
       return `${formatLedger(result.case)}\n已登记反证检验 ${result.counterCheck.id}（目标 ${result.hypothesis.id}·${result.hypothesis.label}）。`
     }
@@ -293,11 +299,12 @@ async function runLedger(args) {
       const result = await addVerification({
         hypothesis: args.hypothesis ?? args.label, kind: args.dataKind, prediction: args.prediction,
         observed: args.observed, result: args.result, note: args.note,
+        sessionId,
       })
       return `${formatLedger(result.case)}\n已登记最终地物核验 ${result.verification.id}（${result.verification.kind}，目标 ${result.hypothesis.id}·${result.hypothesis.label}）。核验是比对地物关系，不是拿查询成功当定位成功。`
     }
     case 'close': {
-      const outcome = await closeCase({ summary: args.summary, acknowledgeWeak: args.acknowledgeWeak === true })
+      const outcome = await closeCase({ summary: args.summary, acknowledgeWeak: args.acknowledgeWeak === true, sessionId })
       if (!outcome.closed) {
         const next = outcome.blocking.length
           ? '其中结构性问题（分类/支持关系/并列首选等）必须先按上面逐条修正，不能靠 acknowledgeWeak 跳过；修完后再判断是否封案。'
@@ -392,9 +399,9 @@ const ledgerTool = makeTool({
     acknowledgeWeak: { type: 'boolean', description: 'close：只有审计警告无法消除、确需低置信封案时才传 true；summary 必须写明首选、备选、置信度低及缺口' },
   },
   required: ['action'],
-  async execute(args) {
+  async execute(args, runCtx) {
     try {
-      const output = await runLedger(args)
+      const output = await runLedger(args, runCtx)
       // 结构化导出保持纯 JSON；其它结果附带当前图片时间预算提醒。
       if (String(args.action ?? 'status').trim().toLowerCase() === 'export') return output
       return await withTimeNotice(output)

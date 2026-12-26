@@ -5,7 +5,7 @@
 import { nowIso, readState, withState } from './storage.js'
 
 const FILE = 'ledger.json'
-const INITIAL = { version: 1, activeCaseId: null, cases: [] }
+const INITIAL = { version: 1, activeCaseId: null, activeBySession: {}, cases: [] }
 
 export class LedgerError extends Error {}
 
@@ -359,8 +359,23 @@ export function auditLedger(c) {
   return auditLedgerDetailed(c).map(f => f.message)
 }
 
-function activeCase(state) {
-  const found = state.cases.find(c => c.id === state.activeCaseId)
+function sessionKey(sessionId) {
+  const key = String(sessionId ?? '').trim()
+  return key || null
+}
+
+function activeCaseIdFor(state, sessionId) {
+  const key = sessionKey(sessionId)
+  if (key) return state.activeBySession?.[key] ?? null
+  // 不带会话 ID 的调用（旧脚本/自检）沿用 legacy 指针
+  return state.activeCaseId ?? null
+}
+
+function activeCase(state, sessionId) {
+  const key = sessionKey(sessionId)
+  const id = activeCaseIdFor(state, sessionId)
+  const found = (state.cases ?? []).find(c =>
+    c.id === id && (key === null || c.sessionId === key))
   if (!found) throw new LedgerError('还没有打开的推断案；先调用 tuxun_ledger action="open" title="..." 开案')
   return found
 }
@@ -388,20 +403,28 @@ function resolveHypothesis(c, label) {
   return { hypothesis: h, created: true }
 }
 
-export async function getLedger() {
+export async function getLedger({ sessionId } = {}) {
   const state = await readState(FILE, INITIAL)
+  const key = sessionKey(sessionId)
+  const cases = key
+    ? (state.cases ?? []).filter(c => c.sessionId === key)
+    : (state.cases ?? [])
   return {
-    cases: state.cases,
-    active: state.cases.find(c => c.id === state.activeCaseId) ?? null,
+    cases,
+    active: cases.find(c => c.id === activeCaseIdFor(state, sessionId)) ?? null,
   }
 }
 
-export async function openCase({ title } = {}) {
+export async function openCase({ title, sessionId } = {}) {
   const name = requireText(title, 'title（本次图片/推断案的名称）')
+  const key = sessionKey(sessionId)
   return withState(FILE, INITIAL, state => {
     const now = nowIso()
+    state.activeBySession ??= {}
+    state.cases ??= []
+    const currentActive = activeCaseIdFor(state, sessionId)
     for (const c of state.cases) {
-      if (c.status === 'open' && c.id === state.activeCaseId) {
+      if (c.status === 'open' && c.id === currentActive && (key === null || c.sessionId === key)) {
         c.status = 'archived'
         c.updatedAt = now
       }
@@ -410,6 +433,7 @@ export async function openCase({ title } = {}) {
       id: `case-${state.cases.length + 1}`,
       title: name,
       status: 'open',
+      sessionId: key,
       createdAt: now,
       updatedAt: now,
       counters: { h: 0, e: 0 },
@@ -421,14 +445,15 @@ export async function openCase({ title } = {}) {
       verifications: [],
     }
     state.cases.push(c)
-    state.activeCaseId = c.id
+    if (key) state.activeBySession[key] = c.id
+    else state.activeCaseId = c.id
     return c
   })
 }
 
-export async function closeCase({ summary = '', acknowledgeWeak = false } = {}) {
+export async function closeCase({ summary = '', acknowledgeWeak = false, sessionId } = {}) {
   return withState(FILE, INITIAL, state => {
-    const c = activeCase(state)
+    const c = activeCase(state, sessionId)
     const findings = auditLedgerDetailed(c)
     const warnings = findings.map(f => f.message)
     const blocking = findings.filter(f => !f.allowWeak).map(f => f.message)
@@ -438,7 +463,9 @@ export async function closeCase({ summary = '', acknowledgeWeak = false } = {}) 
     c.status = 'closed'
     c.summary = text(summary)
     c.updatedAt = nowIso()
-    state.activeCaseId = null
+    const key = sessionKey(sessionId)
+    if (key) delete state.activeBySession?.[key]
+    else state.activeCaseId = null
     return { closed: true, warnings, case: c }
   })
 }
@@ -474,9 +501,9 @@ function normalizeMapFields(input, existing) {
   return out
 }
 
-export async function addHypothesis({ label, level, note, coverage, lat, lon, confidence } = {}) {
+export async function addHypothesis({ label, level, note, coverage, lat, lon, confidence, sessionId } = {}) {
   return withState(FILE, INITIAL, state => {
-    const c = activeCase(state)
+    const c = activeCase(state, sessionId)
     const raw = requireText(label, 'label（候选名称）')
     const existing = c.hypotheses.find(h => h.label.toLowerCase() === raw.toLowerCase())
     const mapFields = normalizeMapFields({ lat, lon, confidence })
@@ -508,7 +535,7 @@ export async function addHypothesis({ label, level, note, coverage, lat, lon, co
 }
 
 function addEvidenceInState(state, input) {
-  const c = activeCase(state)
+  const c = activeCase(state, input.sessionId)
   const claim = requireText(input.claim, 'claim（这条证据本身打算证明/排除什么）')
   const reliability = normalizeReliability(input.reliability)
   const kind = normalizeKind(requireText(input.kind, 'kind（证据类别：fact/document/inference/snippet/impression/absence）'))
@@ -561,10 +588,10 @@ export async function addEvidence(input = {}) {
   return withState(FILE, INITIAL, state => addEvidenceInState(state, input))
 }
 
-export async function updateEvidence({ id, ...patch } = {}) {
+export async function updateEvidence({ id, sessionId, ...patch } = {}) {
   const eid = requireText(id, 'id（要修改的证据编号，如 e1）')
   return withState(FILE, INITIAL, state => {
-    const c = activeCase(state)
+    const c = activeCase(state, sessionId)
     const ev = c.evidence.find(e => e.id.toLowerCase() === eid.toLowerCase())
     if (!ev) throw new LedgerError(`没有证据 ${eid}`)
     if (patch.claim !== undefined) ev.claim = requireText(patch.claim, 'claim')
@@ -606,10 +633,10 @@ export async function updateEvidence({ id, ...patch } = {}) {
   })
 }
 
-export async function updateHypothesis({ label, status, level, note, coverage, lat, lon, confidence } = {}) {
+export async function updateHypothesis({ label, status, level, note, coverage, lat, lon, confidence, sessionId } = {}) {
   const target = requireText(label, 'label（候选名称或编号 h1）')
   return withState(FILE, INITIAL, state => {
-    const c = activeCase(state)
+    const c = activeCase(state, sessionId)
     const h = c.hypotheses.find(x => x.id.toLowerCase() === target.toLowerCase() || x.label.toLowerCase() === target.toLowerCase())
     if (!h) throw new LedgerError(`没有候选 ${target}`)
     if (status !== undefined) h.status = requireText(status, 'status')
@@ -623,13 +650,15 @@ export async function updateHypothesis({ label, status, level, note, coverage, l
 }
 
 /** 地图工作台拖拽候选点：按案件 id 定位，只改坐标，不依赖该案件此刻是否 active。 */
-export async function moveHypothesis({ caseId, hypothesisId, lat, lon } = {}) {
+export async function moveHypothesis({ caseId, hypothesisId, lat, lon, sessionId } = {}) {
   const wantedCase = requireText(caseId, 'caseId')
   const wantedHyp = requireText(hypothesisId, 'hypothesisId')
   if (lat === undefined && lon === undefined) throw new LedgerError('拖拽移动至少需要 lat 或 lon')
   return withState(FILE, INITIAL, state => {
     const c = (state.cases ?? []).find(item => item.id === wantedCase)
     if (!c) throw new LedgerError(`没有案件 ${wantedCase}`)
+    const key = sessionKey(sessionId)
+    if (key && c.sessionId && c.sessionId !== key) throw new LedgerError(`案件 ${wantedCase} 不属于当前会话`)
     const h = c.hypotheses.find(item => item.id === wantedHyp)
     if (!h) throw new LedgerError(`案件 ${wantedCase} 中没有候选 ${wantedHyp}`)
     const next = normalizeMapFields({ lat, lon }, h)
@@ -641,10 +670,10 @@ export async function moveHypothesis({ caseId, hypothesisId, lat, lon } = {}) {
   })
 }
 
-export async function addNextCheck({ text: content } = {}) {
+export async function addNextCheck({ text: content, sessionId } = {}) {
   const value = requireText(content, 'text（下一步要确认的线索）')
   return withState(FILE, INITIAL, state => {
-    const c = activeCase(state)
+    const c = activeCase(state, sessionId)
     c.nextChecks ??= []
     const check = { id: `n${nextCounter(c, 'n')}`, text: value, done: false, createdAt: nowIso() }
     c.nextChecks.push(check)
@@ -654,13 +683,13 @@ export async function addNextCheck({ text: content } = {}) {
 }
 
 /** 记录可复算的尺度/几何计量；不是让文字看起来更专业，而是给结论一个能被反驳的数值锚点。 */
-export async function addMeasurement({ name, reference, measured, conclusion } = {}) {
+export async function addMeasurement({ name, reference, measured, conclusion, sessionId } = {}) {
   const label = requireText(name, 'name（计量名称，如 轨距反演相机高度）')
   const known = requireText(reference, 'reference（已知基准及数值，如 米轨轨距 1067 mm；不知道就别编）')
   const value = requireText(measured, 'measured（实际量到的像素/比例/角度/推算值）')
   const meaning = requireText(conclusion, 'conclusion（这个数值支持、削弱或排除了什么）')
   return withState(FILE, INITIAL, state => {
-    const c = activeCase(state)
+    const c = activeCase(state, sessionId)
     c.measurements ??= []
     const m = { id: `m${nextCounter(c, 'm')}`, name: label, reference: known, measured: value, conclusion: meaning, createdAt: nowIso() }
     c.measurements.push(m)
@@ -670,13 +699,13 @@ export async function addMeasurement({ name, reference, measured, conclusion } =
 }
 
 /** 登记一条有竞争解释的预测及其查证结果；仅写“可能是别处”不算完成反证检验。 */
-export async function addCounterCheck({ hypothesis: target, prediction, test: check, result, note } = {}) {
+export async function addCounterCheck({ hypothesis: target, prediction, test: check, result, note, sessionId } = {}) {
   const wanted = requireText(target, 'hypothesis（要检验的首选/候选标签或编号）')
   const predict = requireText(prediction, 'prediction（若是该候选应看到什么；若实际在另一候选，哪一处会不同）')
   const how = requireText(check, 'test（实际用了什么裁剪/工具/对照，以及观察到了什么）')
   const verdict = normalizeCounterCheckResult(requireText(result, 'result（survived/refuted/inconclusive）'))
   return withState(FILE, INITIAL, state => {
-    const c = activeCase(state)
+    const c = activeCase(state, sessionId)
     const h = c.hypotheses.find(x => x.id.toLowerCase() === wanted.toLowerCase() || x.label.toLowerCase() === wanted.toLowerCase())
     if (!h) throw new LedgerError(`没有候选 ${wanted}；先 add_hypothesis 登记再对它做反证检验`)
     c.counterChecks ??= []
@@ -694,14 +723,14 @@ export async function addCounterCheck({ hypothesis: target, prediction, test: ch
  * 最终一致性核验：卫星/路网回答的是“山体方向、道路走向、水体与建筑位置是否对得上”，
  * 不是拿候选点直接宣布答案。这里只保存可复核的预测与实际观测，不把工具成功当作支持。
  */
-export async function addVerification({ hypothesis: target, kind, prediction, observed, result, note } = {}) {
+export async function addVerification({ hypothesis: target, kind, prediction, observed, result, note, sessionId } = {}) {
   const wanted = requireText(target, 'hypothesis（要做最终核验的候选标签或编号）')
   const k = String(kind ?? '').trim().toLowerCase()
   if (!VERIFICATION_KINDS[k]) throw new LedgerError('kind 只能是 roads / satellite / terrain / streetview')
   const verdict = String(result ?? '').trim().toLowerCase()
   if (!VERIFICATION_RESULTS[verdict]) throw new LedgerError('result 只能是 supports / contradicts / inconclusive')
   return withState(FILE, INITIAL, state => {
-    const c = activeCase(state)
+    const c = activeCase(state, sessionId)
     const h = c.hypotheses.find(x => x.id.toLowerCase() === wanted.toLowerCase() || x.label.toLowerCase() === wanted.toLowerCase())
     if (!h) throw new LedgerError(`没有候选 ${wanted}；先 add_hypothesis 登记再做最终核验`)
     const v = {

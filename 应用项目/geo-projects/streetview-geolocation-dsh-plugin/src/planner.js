@@ -159,9 +159,10 @@ export function createPlannerTool({ decorate = async text => text, getLedgerImpl
       },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
-    async execute(args = {}) {
+    async execute(args = {}, runCtx = null) {
+      const sessionId = runCtx?.agent?.id ?? null
       let ledger = null
-      try { ledger = (await getLedgerImpl())?.active ?? null } catch { /* 无账本也可规划 */ }
+      try { ledger = (await getLedgerImpl({ sessionId }))?.active ?? null } catch { /* 无账本也可规划 */ }
       const plan = buildInvestigationPlan({ clues: args.clues, ledger, limit: args.limit })
       if (String(args.action ?? 'suggest').toLowerCase() !== 'accept') return decorate(formatInvestigationPlan(plan))
       const ids = Array.isArray(args.ids) ? args.ids.map(String) : []
@@ -171,7 +172,7 @@ export function createPlannerTool({ decorate = async text => text, getLedgerImpl
       if (!chosen.length) return decorate(`没有在本次建议中找到这些 id：${ids.join('、')}。先看 suggest 的结果。`)
       const recorded = []
       for (const item of chosen) {
-        await addNextCheckImpl({ text: `[计划·${item.title}] ${item.steps[0]}（注意反例：${item.reject}）` })
+        await addNextCheckImpl({ text: `[计划·${item.title}] ${item.steps[0]}（注意反例：${item.reject}）`, sessionId })
         recorded.push(item.title)
       }
       return decorate(`已登记为账本待验证项：${recorded.join('、')}。\n\n${formatInvestigationPlan({ ...plan, suggestions: chosen })}`)

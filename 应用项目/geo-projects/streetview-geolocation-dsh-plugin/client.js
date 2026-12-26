@@ -19,6 +19,7 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
     const MAP_ENDPOINT = '/plugins/dsh-tuxun-knowledge/map'
     const MAP_KIND = 'tuxun-map'
     const MAP_TAB_ID = 'dsh-tuxun-knowledge.map'
+    const TUXUN_PRESET = 'tuxun'
     const buttonStyle = {
       font: 'inherit', fontSize: 13, lineHeight: 1.35, padding: '7px 12px', borderRadius: 9,
       border: '1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35))',
@@ -62,6 +63,32 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
       } catch {
         return path
       }
+    }
+
+    // 右侧栏「图寻地点图」只跟随当前打开的会话：会话 ID 与预设都从 DSH 客户端服务实时读取。
+    function activeSessionId(ctx) {
+      try {
+        return String(ctx?.get?.('uiSession')?.adapter?.current?.getSnapshot?.()?.key ?? '').trim()
+      } catch { return '' }
+    }
+    function matchesTuxunPreset(value) {
+      return typeof value === 'string' && (value === TUXUN_PRESET || value.includes('图寻'))
+    }
+    function isTuxunPreset(ctx, sessionId) {
+      const sid = String(sessionId ?? '').trim()
+      if (!sid) return false
+      try {
+        const sessions = ctx?.get?.('sessions')
+        const live = sessions?.binding?.(sid)?.session?.projections?.faceOf?.('agentPreset')?.getSnapshot?.()
+        if (typeof live === 'string') return matchesTuxunPreset(live)
+        const snap = sessions?.getSnapshot?.()
+        if (matchesTuxunPreset(snap?.projectionsBySession?.[sid]?.values?.agentPreset)) return true
+        if (matchesTuxunPreset(snap?.items?.find(item => item.id === sid)?.projectionValues?.agentPreset)) return true
+      } catch { /* 服务尚未就绪时按非图寻处理，避免串会话 */ }
+      return false
+    }
+    function isTuxunSession(ctx) {
+      return isTuxunPreset(ctx, activeSessionId(ctx))
     }
 
     async function requestJson(method, body) {
@@ -867,20 +894,23 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
       return { lon: next.lon, lat: next.lat, zoom: nextZoom }
     }
 
-    function fetchMapSnapshot() {
-      return fetch(requestUrl(MAP_ENDPOINT), { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
+    function fetchMapSnapshot(sessionId) {
+      const sid = String(sessionId ?? '').trim()
+      const url = sid ? `${MAP_ENDPOINT}?sessionId=${encodeURIComponent(sid)}` : MAP_ENDPOINT
+      return fetch(requestUrl(url), { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
         const body = await response.json().catch(() => ({}))
         if (!response.ok || body.ok === false) throw new Error(body.error || ('HTTP ' + response.status))
         return body
       })
     }
-    function useMapSnapshot(intervalMs) {
+    function useMapSnapshot(intervalMs, sessionId) {
       const [snapshot, setSnapshot] = useState(null)
       const [error, setError] = useState('')
       const [, setLoading] = useState(true)
       const refresh = useCallback(async () => {
+        if (!sessionId) { setSnapshot(null); setError(''); return null }
         try {
-          const body = await fetchMapSnapshot()
+          const body = await fetchMapSnapshot(sessionId)
           setSnapshot(body)
           setError('')
           return body
@@ -888,8 +918,9 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
           setError(String(err?.message ?? err))
           return null
         } finally { setLoading(false) }
-      }, [])
+      }, [sessionId])
       useEffect(() => {
+        setSnapshot(null)
         refresh()
         const timer = setInterval(refresh, intervalMs)
         return () => clearInterval(timer)
@@ -897,14 +928,14 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
       return { snapshot, error, refresh }
     }
 
-    function GeoMap({ snapshot, onRefresh }) {
+    function GeoMap({ snapshot, onRefresh, sessionId }) {
       const basePoints = useMemo(() => (snapshot?.current?.hypotheses ?? []).filter(h =>
         typeof h.lat === 'number' && typeof h.lon === 'number' && Number.isFinite(h.lat) && Number.isFinite(h.lon),
       ), [snapshot])
       const [overrides, setOverrides] = useState({})
       const points = useMemo(() => basePoints.map(p => overrides[p.id] ? { ...p, lat: overrides[p.id].lat, lon: overrides[p.id].lon, _pending: true } : p), [basePoints, overrides])
       // 仅“案件或候选集合”变化时自动适配视野；轮询/拖动修正单个坐标不重置用户的缩放和选中。
-      const fitKey = (snapshot?.current?.id ?? '') + '|' + basePoints.map(p => p.id).join(',')
+      const fitKey = String(sessionId ?? '') + '|' + (snapshot?.current?.id ?? '') + '|' + basePoints.map(p => p.id).join(',')
       const [view, setView] = useState(() => fitMapView(points))
       const [source, setSource] = useState('street')
       const [selected, setSelected] = useState(null)
@@ -1131,10 +1162,11 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
         setSavingId(id)
         setSaveError('')
         try {
-          const response = await fetch(requestUrl(MAP_ENDPOINT), {
+          const sid = String(sessionId ?? '').trim()
+          const response = await fetch(requestUrl(sid ? `${MAP_ENDPOINT}?sessionId=${encodeURIComponent(sid)}` : MAP_ENDPOINT), {
             method: 'POST', credentials: 'same-origin', cache: 'no-store',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'move_hypothesis', caseId, hypothesisId: id, lat: target.lat, lon: target.lon }),
+            body: JSON.stringify({ action: 'move_hypothesis', caseId, hypothesisId: id, lat: target.lat, lon: target.lon, sessionId: sid }),
           })
           const body = await response.json().catch(() => ({}))
           if (!response.ok || body.ok === false) throw new Error(body.error || ('HTTP ' + response.status))
@@ -1484,11 +1516,12 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
     }
 
     // 右侧栏只渲染地图本身：不显示标题、结论、图例、说明或选中文本。
-    function MapSidebar() {
-      const state = useMapSnapshot(3000)
+    function MapSidebar({ ctx }) {
+      const sessionId = activeSessionId(ctx)
+      const state = useMapSnapshot(3000, sessionId)
       return h('div', {
         style: { height: '100%', width: '100%', display: 'flex', overflow: 'hidden', background: MAP_PAPER },
-      }, h(GeoMap, { snapshot: state.snapshot, onRefresh: state.refresh }))
+      }, h(GeoMap, { snapshot: state.snapshot, onRefresh: state.refresh, sessionId }))
     }
 
     function apply(ctx) {
@@ -1497,33 +1530,74 @@ const { useEffect, useLayoutEffect, useState, useCallback, useRef, useMemo } = R
       const back = () => {
         try { ctx.get('layout')?.selectPanel(null) } catch {}
       }
-      slots.inject('sidebar.panellist', () =>
-        slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 12, label: '图寻设置' }, PanelIcon),
-      )
-      slots.inject('main', () =>
-        slots.register({ name: 'main', key: PANEL_ID }, () => h(SimpleConfigPage, { onBack: back })),
-      )
+      slots.inject('sidebar.panellist', () => {
+        if (!isTuxunSession(ctx)) return null
+        return slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 12, label: '图寻设置' }, PanelIcon)
+      })
+      slots.inject('main', () => {
+        if (!isTuxunSession(ctx)) return null
+        return slots.register({ name: 'main', key: PANEL_ID }, () => h(SimpleConfigPage, { onBack: back }))
+      })
       // 右侧栏第一个 Tab：在右栏默认引导页中提供「图寻地点图」入口，可停靠并自动刷新。
       const tabs = ctx.get ? ctx.get('sidebarRightTabs') : undefined
       if (tabs?.register) {
-        const registerTab = () => tabs.register({
-          id: MAP_TAB_ID,
-          kind: MAP_KIND,
-          title: () => '图寻地点图',
-          // sidebarRightTabs.register 接受的是 guide 条目数组（每项必须有 id），
-          // 单个对象会在 new Set(entries.map(...)) 处抛 TypeError。
-          guide: [{
-            id: 'dsh-tuxun-knowledge.map',
-            order: 20,
-            title: () => '图寻地点图',
-            description: () => '把证据账本里的候选地点按坐标打在地图上，随定位更新',
-          }],
-        })
+        const registerTab = () => {
+          let disposeTab = null
+          let composedChecked = ''
+          const syncTab = () => {
+            const sid = activeSessionId(ctx)
+            let active = isTuxunPreset(ctx, sid)
+            if (!active && sid && composedChecked !== sid) {
+              composedChecked = sid
+              try {
+                const pending = ctx.remote?.agentPresets?.composed?.(sid)
+                if (pending && typeof pending.then === 'function') {
+                  pending.then(result => {
+                    if (activeSessionId(ctx) !== sid) return
+                    if (result?.ok && matchesTuxunPreset(result.value)) syncTab()
+                  }).catch(() => {})
+                }
+              } catch { /* 远端不可用时按投影判断 */ }
+            }
+            if (active && !disposeTab) {
+              disposeTab = tabs.register({
+                id: MAP_TAB_ID,
+                kind: MAP_KIND,
+                title: () => '图寻地点图',
+                // sidebarRightTabs.register 接受的是 guide 条目数组（每项必须有 id），
+                // 单个对象会在 new Set(entries.map(...)) 处抛 TypeError。
+                guide: [{
+                  id: 'dsh-tuxun-knowledge.map',
+                  order: 20,
+                  title: () => '图寻地点图',
+                  description: () => '把证据账本里的候选地点按坐标打在地图上，随定位更新',
+                }],
+              })
+            } else if (!active && disposeTab) {
+              const dispose = disposeTab
+              disposeTab = null
+              dispose()
+            }
+          }
+          const stops = []
+          const uiSession = ctx.get?.('uiSession')
+          if (uiSession?.adapter?.current?.subscribe) {
+            stops.push(uiSession.adapter.current.subscribe(() => syncTab(false)))
+          }
+          const sessions = ctx.get?.('sessions')
+          if (sessions?.subscribe) stops.push(sessions.subscribe(() => syncTab(false)))
+          syncTab(false)
+          return () => {
+            for (const stop of stops) { try { stop() } catch {} }
+            if (disposeTab) { try { disposeTab() } catch {} }
+          }
+        }
         if (typeof ctx.effect === 'function') ctx.effect(registerTab, 'tuxun-map.tab')
         else registerTab()
-        slots.inject('sidebar.right.pane.tab', () =>
-          slots.register({ name: 'sidebar.right.pane.tab', key: MAP_TAB_ID }, MapSidebar),
-        )
+        slots.inject('sidebar.right.pane.tab', () => {
+          if (!isTuxunSession(ctx)) return null
+          return slots.register({ name: 'sidebar.right.pane.tab', key: MAP_TAB_ID }, () => h(MapSidebar, { ctx }))
+        })
       }
     }
 

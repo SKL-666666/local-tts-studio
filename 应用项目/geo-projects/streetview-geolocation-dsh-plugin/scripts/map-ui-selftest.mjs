@@ -3,10 +3,17 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-const sidebar = src.slice(src.indexOf('function MapSidebar()'), src.indexOf('function apply(ctx)'))
+const sidebar = src.slice(src.indexOf('function MapSidebar('), src.indexOf('function apply(ctx)'))
 const mapBlock = src.slice(src.indexOf('const TILE_SOURCES'), src.indexOf('function apply(ctx)'))
 assert.ok(sidebar.includes('h(GeoMap'), '右栏必须渲染地图')
 assert.ok(!/MapHeader|MapLegend|summary|结论|读取失败|图例|当前案件没有/.test(sidebar), '右栏不应有标题、结论、图例或提示文字')
+assert.ok(src.includes('function isTuxunSession(ctx)'), '必须按当前会话预设判断是否图寻')
+assert.ok(src.includes("ctx?.get?.('uiSession')?.adapter?.current?.getSnapshot?.()?.key"), '必须从 DSH 当前会话读取 sessionId')
+assert.ok(src.includes("faceOf?.('agentPreset')"), '必须从会话预设投影判断是否启用图寻')
+assert.ok(src.includes('if (!isTuxunSession(ctx)) return null'), '非图寻会话不得出现图寻设置与地图入口')
+assert.ok(src.includes('slots.inject(\'sidebar.panellist\'') && src.includes('slots.inject(\'main\''), '左侧设置入口必须随会话切换')
+assert.ok(src.includes("useMapSnapshot(3000, sessionId)"), '地图数据必须跟随当前会话')
+assert.ok(src.includes('const sid = activeSessionId(ctx)'), '地图写回必须带当前会话 ID')
 assert.ok(src.includes('const dx = event.clientX - d.x'), '横向拖动必须与指针同向')
 assert.ok(src.includes('const dy = event.clientY - d.y'), '纵向拖动必须与指针同向')
 assert.ok(src.includes('let lon = prev.lon - dx / world * 360'), '向右拖时相机中心必须向西，内容才跟着右移')
